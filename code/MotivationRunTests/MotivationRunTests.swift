@@ -228,6 +228,39 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertEqual(builder(withHK).runSummary(for: logCopy).monthGoal.current, 11.4, accuracy: 0.001)
     }
 
+    func testSameRunMatching() {
+        let run = octoberRuns[1]
+        // Log 탭 복사본: id가 달라도 Health 운동 id가 같으면 같은 러닝
+        var hkCopy = run; hkCopy.id = UUID(); hkCopy.hkWorkoutID = UUID()
+        var hkOriginal = run; hkOriginal.hkWorkoutID = hkCopy.hkWorkoutID
+        XCTAssertTrue(hkCopy.isSameRun(as: hkOriginal))
+        // Health id가 없어도 시작 시각·거리가 같으면 같은 러닝
+        var plainCopy = run; plainCopy.id = UUID()
+        XCTAssertTrue(plainCopy.isSameRun(as: run))
+        // 거리가 다르면 다른 러닝, Health id가 둘 다 없다고 같은 러닝은 아님
+        var other = run; other.id = UUID(); other.hkWorkoutID = nil; other.distanceKm += 1
+        XCTAssertFalse(other.isSameRun(as: run))
+    }
+
+    func testPickedRunStaysPutWhenNewRunSyncs() {
+        let runs = octoberRuns.sorted { $0.date > $1.date }   // 최신순: 10/8, 10/6, 10/3
+        let picked = runs[1]
+        XCTAssertEqual(ShareView.pickedRunIndex(picked, in: runs), 1)
+        XCTAssertEqual(ShareView.pickedRunIndex(nil, in: runs), 0)
+
+        // 새 러닝이 동기화돼 맨 앞에 들어오고 id도 새로 만들어져도 같은 러닝을 가리킨다
+        let fresh = RunSession(id: UUID(), hkWorkoutID: UUID(), date: date(2026, 10, 9, 6),
+                               distanceKm: 10, calories: 600, durationMinutes: 56)
+        let reloaded = [fresh] + runs.map { s -> RunSession in var s = s; s.id = UUID(); return s }
+        let i = ShareView.pickedRunIndex(picked, in: reloaded)
+        XCTAssertEqual(i, 2)
+        XCTAssertEqual(reloaded[i].date, picked.date)
+
+        // 고른 러닝이 지워지면 그보다 이전 러닝 중 가장 최근 것
+        let deleted = reloaded.filter { $0.date != picked.date }
+        XCTAssertEqual(deleted[ShareView.pickedRunIndex(picked, in: deleted)].date, runs[2].date)
+    }
+
     func testMonthInProgressAndPreviousEmptyMonth() {
         let b = builder(octoberRuns)
         let oct = b.periodSummary(.month)

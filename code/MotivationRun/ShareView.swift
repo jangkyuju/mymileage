@@ -90,8 +90,9 @@ struct ShareView: View {
     @State private var kind: SharePeriodKind = .week
     @State private var offsets: [SharePeriodKind: Int] = [:]
     @State private var variants: [SharePeriodKind: ShareLayoutVariant] = [:]
-    /// 최신 러닝부터 0, 1, 2…
-    @State private var runIndex: Int = 0
+    /// 고른 러닝 (nil = 가장 최근). 목록 위치가 아니라 러닝 자체를 기억한다 —
+    /// 새 러닝이 동기화돼 목록이 밀려도 보고 있던 카드가 바뀌지 않게.
+    @State private var pickedRun: RunSession? = nil
     @State private var ink: ShareInk = .white
     @State private var isSaving = false
     @State private var toast: ShareToastMessage? = nil
@@ -138,6 +139,17 @@ struct ShareView: View {
     }
     /// 최신순
     private var runsNewestFirst: [RunSession] { sessions.sorted { $0.date > $1.date } }
+    /// 최신순 목록에서 고른 러닝의 위치 (최신 = 0, 과거로 갈수록 증가)
+    private var runIndex: Int {
+        ShareView.pickedRunIndex(pickedRun, in: runsNewestFirst)
+    }
+    /// 고른 러닝을 목록에서 다시 찾는다. 목록에서 사라졌으면 그보다 이전 러닝 중 가장 최근 것.
+    static func pickedRunIndex(_ picked: RunSession?, in runsNewestFirst: [RunSession]) -> Int {
+        guard let picked else { return 0 }
+        if let i = runsNewestFirst.firstIndex(where: { $0.isSameRun(as: picked) }) { return i }
+        return runsNewestFirst.firstIndex(where: { $0.date < picked.date })
+            ?? max(runsNewestFirst.count - 1, 0)
+    }
     private var selectedRun: RunSession? {
         if let requestedRun { return requestedRun }
         let runs = runsNewestFirst
@@ -202,15 +214,13 @@ struct ShareView: View {
     }
 
     /// 러닝 상세 → 공유: Run 탭으로 바꾸고 그 러닝을 고른다.
-    /// Log 탭은 기록을 따로 불러와 id가 다르므로 Health 운동 id로 맞춘다.
+    /// Log 탭은 기록을 따로 불러와 id가 다르므로 Health 운동 id나 시작 시각·거리로 맞춘다.
     private func applyRunRequest() {
         guard let run = runRequest?.run else { return }
         kind = .run
         toast = nil
-        if let i = runsNewestFirst.firstIndex(where: {
-            $0.id == run.id || ($0.hkWorkoutID != nil && $0.hkWorkoutID == run.hkWorkoutID)
-        }) {
-            runIndex = i
+        if let known = runsNewestFirst.first(where: { $0.isSameRun(as: run) }) {
+            pickedRun = known
             requestedRun = nil
         } else {
             requestedRun = run
@@ -305,12 +315,14 @@ struct ShareView: View {
                 let target = delta < 0
                     ? runs.firstIndex(where: { $0.date < r.date })
                     : runs.lastIndex(where: { $0.date > r.date })
-                if let target { runIndex = target }
+                if let target { pickedRun = runs[target] }
                 requestedRun = nil
                 return
             }
             // 러닝은 최신순 목록이라 과거로 갈수록 index 증가
-            runIndex = min(max(runIndex - delta, 0), max(runsNewestFirst.count - 1, 0))
+            let runs = runsNewestFirst
+            guard !runs.isEmpty else { return }
+            pickedRun = runs[min(max(runIndex - delta, 0), runs.count - 1)]
         } else {
             offsets[kind] = min(offset + delta, 0)
         }

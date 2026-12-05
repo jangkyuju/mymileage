@@ -136,6 +136,16 @@ struct PeriodShareSummary: Equatable {
 
 // MARK: - Builder
 
+extension RunSession {
+    /// 같은 러닝인지 — 앱 id, Health 운동 id, 또는 시작 시각·거리가 같은 기록.
+    /// 화면마다 기록을 따로 불러와 id가 다를 수 있어서 id만으로는 비교하지 않는다.
+    func isSameRun(as other: RunSession) -> Bool {
+        id == other.id
+            || (hkWorkoutID != nil && hkWorkoutID == other.hkWorkoutID)
+            || (date == other.date && distanceKm == other.distanceKm)
+    }
+}
+
 struct ShareSummaryBuilder {
     let sessions: [RunSession]
     let goalType: GoalType
@@ -208,13 +218,7 @@ struct ShareSummaryBuilder {
         let month = interval(of: .month, containing: session.date)
         var upToRun = sessions.filter { $0.date >= month.start && $0.date <= session.date }
         // 다른 화면에서 받은 러닝이 목록에 아직 없으면(동기화 직후 등) 그 러닝도 목표에 넣는다
-        // 같은 러닝 판정: 앱 id, Health 운동 id, 또는 시작 시각·거리가 같은 기록
-        let isKnown = sessions.contains {
-            $0.id == session.id
-                || ($0.hkWorkoutID != nil && $0.hkWorkoutID == session.hkWorkoutID)
-                || ($0.date == session.date && $0.distanceKm == session.distanceKm)
-        }
-        if !isKnown { upToRun.append(session) }
+        if !sessions.contains(where: { $0.isSameRun(as: session) }) { upToRun.append(session) }
         let progress = ShareGoalProgress.make(type: goalType,
                                               target: goalTarget(month.start),
                                               totals: ShareTotals(upToRun),
