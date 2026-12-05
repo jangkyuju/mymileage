@@ -420,6 +420,13 @@ final class ShareSummaryTests: XCTestCase {
         return (pixels[3], maxAlpha)
     }
 
+    func testPhotoFileName() {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = .current
+        let d = c.date(from: DateComponents(year: 2026, month: 10, day: 9, hour: 7, minute: 12))!
+        XCTAssertEqual(SharePhotoSaver.fileName(date: d), "MyMileage-20261009-0712.png")
+    }
+
     func testShortDurationFormat() {
         XCTAssertEqual(ShareFormat.shortDuration(minutes: 75.04), "1h15m")
         XCTAssertEqual(ShareFormat.shortDuration(minutes: 44.8), "45m")

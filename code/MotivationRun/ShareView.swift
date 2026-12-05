@@ -9,7 +9,7 @@
 //  - 가운데: 체크무늬(투명) 위 미리보기, 좌우로 넘겨 레이아웃 선택 + 점 표시
 //  - 아래: 글자색 White / Black + Save image, 저장 후 토스트
 //
-//  저장 자체(사진 앱에 PNG 넣기)는 onSave로 주입한다 — 5단계에서 구현.
+//  저장은 onSave (기본 SharePhotoSaver — 투명 PNG 그대로 사진 앱에).
 //  탭바 연결은 6단계, 번역·Pro 잠금은 7단계.
 //
 
@@ -33,8 +33,8 @@ struct ShareView: View {
     var tabBarHeight: CGFloat = 88
     /// 처음 열 때 보여줄 러닝 (러닝 상세 → 공유). nil이면 주간 탭.
     var initialRun: RunSession? = nil
-    /// 렌더링된 1080×1920 투명 PNG를 저장한다.
-    var onSave: (Data) async -> ShareSaveResult = { _ in .failed }
+    /// 렌더링된 1080×1920 투명 PNG를 저장한다. 기본: 사진 앱 (SharePhotoSaver)
+    var onSave: (Data) async -> ShareSaveResult = { await SharePhotoSaver.save(png: $0) }
 
     @State private var kind: SharePeriodKind = .week
     @State private var offsets: [SharePeriodKind: Int] = [:]
