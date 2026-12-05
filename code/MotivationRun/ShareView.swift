@@ -16,6 +16,26 @@
 import SwiftUI
 import UIKit
 
+/// 러닝 상세 → 공유 화면 요청. 같은 러닝을 다시 눌러도 id가 바뀌어 다시 열린다.
+struct ShareRunRequest: Equatable {
+    let id = UUID()
+    let run: RunSession
+
+    static func == (a: ShareRunRequest, b: ShareRunRequest) -> Bool { a.id == b.id }
+}
+
+/// 러닝 상세 화면의 공유 버튼이 부르는 동작 (ContentView가 주입, 없으면 버튼 숨김)
+private struct OpenShareForRunKey: EnvironmentKey {
+    static let defaultValue: ((RunSession) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var openShareForRun: ((RunSession) -> Void)? {
+        get { self[OpenShareForRunKey.self] }
+        set { self[OpenShareForRunKey.self] = newValue }
+    }
+}
+
 /// 저장 결과 (토스트 문구 결정)
 enum ShareSaveResult: Equatable {
     case saved
@@ -31,8 +51,8 @@ struct ShareView: View {
     let themeAccent: ThemeAccent
     let themeBackground: ThemeBackground
     var tabBarHeight: CGFloat = 88
-    /// 처음 열 때 보여줄 러닝 (러닝 상세 → 공유). nil이면 주간 탭.
-    var initialRun: RunSession? = nil
+    /// 러닝 상세의 공유 버튼으로 들어온 요청 — 바뀔 때마다 Run 탭에서 그 러닝을 연다.
+    var runRequest: ShareRunRequest? = nil
     /// 렌더링된 1080×1920 투명 PNG를 저장한다. 기본: 사진 앱 (SharePhotoSaver)
     var onSave: (Data) async -> ShareSaveResult = { await SharePhotoSaver.save(png: $0) }
 
@@ -44,7 +64,8 @@ struct ShareView: View {
     @State private var ink: ShareInk = .white
     @State private var isSaving = false
     @State private var toast: ShareSaveResult? = nil
-    @State private var didApplyInitialRun = false
+    /// 목록에서 못 찾은 러닝(다른 화면에서 받은 기록)은 그대로 보여준다
+    @State private var requestedRun: RunSession? = nil
 
     // MARK: Theme
 
@@ -65,6 +86,7 @@ struct ShareView: View {
     /// 최신순
     private var runsNewestFirst: [RunSession] { sessions.sorted { $0.date > $1.date } }
     private var selectedRun: RunSession? {
+        if let requestedRun { return requestedRun }
         let runs = runsNewestFirst
         return runs.indices.contains(runIndex) ? runs[runIndex] : runs.first
     }
@@ -123,15 +145,23 @@ struct ShareView: View {
             .navigationBarTitleDisplayMode(.large)
         }
         .preferredColorScheme(themeBackground.colorScheme)
-        .onAppear { applyInitialRun(force: false) }
-        .onChange(of: initialRun?.id) { applyInitialRun(force: true) }
+        .onChange(of: runRequest?.id) { applyRunRequest() }
     }
 
-    private func applyInitialRun(force: Bool) {
-        guard let run = initialRun, force || !didApplyInitialRun else { return }
-        didApplyInitialRun = true
+    /// 러닝 상세 → 공유: Run 탭으로 바꾸고 그 러닝을 고른다.
+    /// Log 탭은 기록을 따로 불러와 id가 다르므로 Health 운동 id로 맞춘다.
+    private func applyRunRequest() {
+        guard let run = runRequest?.run else { return }
         kind = .run
-        runIndex = runsNewestFirst.firstIndex { $0.id == run.id || ($0.hkWorkoutID != nil && $0.hkWorkoutID == run.hkWorkoutID) } ?? 0
+        toast = nil
+        if let i = runsNewestFirst.firstIndex(where: {
+            $0.id == run.id || ($0.hkWorkoutID != nil && $0.hkWorkoutID == run.hkWorkoutID)
+        }) {
+            runIndex = i
+            requestedRun = nil
+        } else {
+            requestedRun = run
+        }
     }
 
     // MARK: Tabs (Run / Week / Month / Quarter / Year)
@@ -216,6 +246,7 @@ struct ShareView: View {
     private func step(_ delta: Int) {
         toast = nil
         if kind == .run {
+            requestedRun = nil
             // 러닝은 최신순 목록이라 과거로 갈수록 index 증가
             runIndex = min(max(runIndex - delta, 0), max(runsNewestFirst.count - 1, 0))
         } else {
@@ -224,11 +255,11 @@ struct ShareView: View {
     }
 
     private var canGoForward: Bool {
-        kind == .run ? runIndex > 0 : offset < 0
+        kind == .run ? (runIndex > 0 && requestedRun == nil) : offset < 0
     }
 
     private var canGoBack: Bool {
-        if kind == .run { return runIndex < runsNewestFirst.count - 1 }
+        if kind == .run { return requestedRun == nil && runIndex < runsNewestFirst.count - 1 }
         guard let oldest = sessions.map(\.date).min() else { return false }
         return builder.interval(of: kind, offset: offset - 1).end > oldest
     }

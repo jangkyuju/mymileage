@@ -58,6 +58,7 @@ struct FloatingTabBar: View {
         ("chart.bar.fill",        "Dashboard"),
         ("list.bullet.rectangle", "Log"),
         ("calendar",              "Calendar"),
+        ("square.and.arrow.up",   "Share"),
         ("gearshape.fill",        "Settings"),
     ]
 

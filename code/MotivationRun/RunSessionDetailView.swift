@@ -18,6 +18,7 @@ struct RunSessionDetailView: View {
     let themeAccent: ThemeAccent
     let themeBackground: ThemeBackground
 
+    @Environment(\.openShareForRun) private var openShareForRun
     @State private var difficulty: Double = 0.5
     @State private var diary: String = ""
     @FocusState private var isDiaryFocused: Bool
@@ -90,6 +91,19 @@ struct RunSessionDetailView: View {
         .onAppear { loadJournal() }
         .onDisappear { saveJournal() }
         .toolbar {
+            if let openShareForRun {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        saveJournal()
+                        openShareForRun(session)
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(cAccent)
+                    }
+                    .accessibilityLabel("Share this run")
+                }
+            }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button(t(.doneButton)) {

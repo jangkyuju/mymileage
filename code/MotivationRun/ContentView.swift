@@ -66,6 +66,8 @@ struct ContentView: View {
     @State private var appLanguage: AppLanguage = .english
     @State private var notificationSettings: NotificationSettings = NotificationSettings()
     @State private var selectedTab: Int = 0
+    /// 러닝 상세 → 공유 탭 요청
+    @State private var shareRequest: ShareRunRequest? = nil
     @State private var toastMessage: String = ""
     @State private var showToast: Bool = false
     @State private var showCelebration: Bool = false
@@ -236,6 +238,17 @@ struct ContentView: View {
                 .opacity(selectedTab == 2 ? 1 : 0)
                 .allowsHitTesting(selectedTab == 2)
 
+            ShareView(sessions: allSessions,
+                      goalType: goalType,
+                      goalTarget: goalTarget,
+                      distanceUnit: distanceUnit,
+                      themeAccent: themeAccent,
+                      themeBackground: themeBackground,
+                      tabBarHeight: 88,
+                      runRequest: shareRequest)
+                .opacity(selectedTab == 3 ? 1 : 0)
+                .allowsHitTesting(selectedTab == 3)
+
             SettingsTabView(
                 storeManager: storeManager,
                 accent: $themeAccent,
@@ -261,10 +274,14 @@ struct ContentView: View {
                 isSyncing: isSyncing,
                 tabBarHeight: 88
             )
-            .opacity(selectedTab == 3 ? 1 : 0)
-            .allowsHitTesting(selectedTab == 3)
+            .opacity(selectedTab == 4 ? 1 : 0)
+            .allowsHitTesting(selectedTab == 4)
         }
         .ignoresSafeArea(edges: .bottom)
+        .environment(\.openShareForRun) { run in
+            shareRequest = ShareRunRequest(run: run)
+            withAnimation(.easeInOut(duration: 0.15)) { selectedTab = 3 }
+        }
         .environmentObject(themeStore)
         .onChange(of: themeAccent) { themeStore.update(accent: themeAccent, background: themeBackground) }
         .onChange(of: themeBackground) { themeStore.update(accent: themeAccent, background: themeBackground) }
