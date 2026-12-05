@@ -202,8 +202,9 @@ final class ShareSummaryTests: XCTestCase {
     }
 
     func testRunSummaryGoalCountsUpToThisRun() {
-        let b = builder(octoberRuns)
-        let tuesday = octoberRuns[1]
+        let runs = octoberRuns   // 계산 속성이라 한 번만 만들어 같은 기록을 쓴다
+        let b = builder(runs)
+        let tuesday = runs[1]
         let summary = b.runSummary(for: tuesday)
         // 10/1 ~ 10/6 러닝까지: 3.4 + 8.0 = 11.4 km (10/8은 제외)
         XCTAssertEqual(summary.monthGoal.current, 11.4, accuracy: 0.001)
@@ -221,8 +222,6 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertEqual(b.runSummary(for: fresh).monthGoal.current, 16.8 + 10, accuracy: 0.001)
 
         // 같은 Health 운동이면 (id가 달라도) 두 번 세지 않음
-        var copy = octoberRuns[1]
-        copy.id = UUID()
         let withHK = octoberRuns.map { s -> RunSession in var s = s; s.hkWorkoutID = s.hkWorkoutID ?? UUID(); return s }
         var logCopy = withHK[1]
         logCopy.id = UUID()

@@ -208,8 +208,11 @@ struct ShareSummaryBuilder {
         let month = interval(of: .month, containing: session.date)
         var upToRun = sessions.filter { $0.date >= month.start && $0.date <= session.date }
         // 다른 화면에서 받은 러닝이 목록에 아직 없으면(동기화 직후 등) 그 러닝도 목표에 넣는다
+        // 같은 러닝 판정: 앱 id, Health 운동 id, 또는 시작 시각·거리가 같은 기록
         let isKnown = sessions.contains {
-            $0.id == session.id || ($0.hkWorkoutID != nil && $0.hkWorkoutID == session.hkWorkoutID)
+            $0.id == session.id
+                || ($0.hkWorkoutID != nil && $0.hkWorkoutID == session.hkWorkoutID)
+                || ($0.date == session.date && $0.distanceKm == session.distanceKm)
         }
         if !isKnown { upToRun.append(session) }
         let progress = ShareGoalProgress.make(type: goalType,
