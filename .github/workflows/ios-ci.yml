@@ -59,7 +59,7 @@ jobs:
             -resultBundlePath ../build/TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             > ../test-log.txt 2>&1 || status=$?
-          grep -E "Test Case .*(passed|failed)|error:|\*\* TEST" ../test-log.txt || true
+          grep -i -E "Test case '.*' (passed|failed)|error:|\*\* TEST" ../test-log.txt || true
           if [ "$status" -ne 0 ]; then echo "--- last 80 lines ---"; tail -80 ../test-log.txt; fi
           exit $status
 
