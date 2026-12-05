@@ -1,0 +1,76 @@
+name: iOS build & test
+
+on:
+  push:
+    branches: [main, "refactor/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: code
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; ios=[(r,x) for r,v in d.items() if "iOS" in r for x in v if x["name"].startswith("iPhone")]; ios.sort(key=lambda t: t[0]); print(ios[-1][1]["udid"])')
+          echo "Using simulator $UDID"
+          xcrun simctl list devices | grep "$UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Build app + widget (simulator, no signing)
+        run: |
+          status=0
+          xcodebuild build-for-testing \
+            -project MotivationRun.xcodeproj \
+            -scheme MotivationRun \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath ../build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > ../build-log.txt 2>&1 || status=$?
+          grep -E "error:|\*\* BUILD" ../build-log.txt || true
+          if [ "$status" -ne 0 ]; then echo "--- last 80 lines ---"; tail -80 ../build-log.txt; fi
+          exit $status
+
+      - name: Run unit tests
+        run: |
+          status=0
+          xcodebuild test-without-building \
+            -project MotivationRun.xcodeproj \
+            -scheme MotivationRun \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath ../build/DerivedData \
+            -only-testing:MotivationRunTests \
+            -resultBundlePath ../build/TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            > ../test-log.txt 2>&1 || status=$?
+          grep -E "Test Case .*(passed|failed)|error:|\*\* TEST" ../test-log.txt || true
+          if [ "$status" -ne 0 ]; then echo "--- last 80 lines ---"; tail -80 ../test-log.txt; fi
+          exit $status
+
+      - name: Upload logs and test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ci-results
+          path: |
+            build-log.txt
+            test-log.txt
+            build/TestResults.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
