@@ -476,16 +476,23 @@ struct QuarterShareLayouts: View {
                 topBlock
                 Spacer(minLength: px(16))
                 ShareQuarterBars(goals: p.monthGoals, ctx: ctx)
+                // 값은 막대 위가 아니라 아래에 — 목표선과 겹치지 않게
                 HStack(spacing: 0) {
                     ForEach(Array(p.monthGoals.enumerated()), id: \.offset) { _, g in
                         VStack(spacing: px(4)) {
                             ShareLabel(text: monthName(g), color: ink.fg)
+                            Text(g.isFuture ? "—" : amount(g))
+                                .font(ShareType.font(.extraBold, 12))
+                                .foregroundColor(ink.fg)
                             ShareLabel(text: g.isFuture ? "—" : "\(g.progress.percent)%", tracking: 0.06)
                         }
                         .frame(maxWidth: .infinity)
+                        .opacity(g.isFuture ? 0.45 : 1)
                     }
                 }
                 .padding(.top, px(10))
+                ShareGoalLineLegend(text: "Goal \(ctx.goalTargetText(p.monthGoals.first?.progress ?? ShareGoalProgress(type: ctx.goalType, target: 0, current: 0))) \(ctx.goalUnit)")
+                    .padding(.top, px(12))
             }
         }
     }
@@ -600,34 +607,48 @@ struct ShareQuarterBars: View {
     var body: some View {
         let target = goals.first?.progress.target ?? 0
         let maxV = max(target * 1.15, goals.map(\.progress.current).max() ?? 0, 0.0001)
-        let area = px(height - 26) // 막대 위 숫자 자리 제외
+        let area = px(height)
         let goalY = area * CGFloat(min(target / maxV, 1))
         ZStack(alignment: .bottomLeading) {
             HStack(alignment: .bottom, spacing: 0) {
                 ForEach(Array(goals.enumerated()), id: \.offset) { _, g in
-                    VStack(spacing: px(8)) {
-                        Text(g.isFuture ? "" : ctx.goalNumber(g.progress.current))
-                            .font(ShareType.font(.extraBold, 12))
-                            .foregroundColor(ink.fg)
-                        RoundedRectangle(cornerRadius: px(22), style: .continuous)
-                            .fill(g.progress.isMet ? ink.fg : ink.f3)
-                            .frame(width: px(44), height: max(area * CGFloat(min(g.progress.current / maxV, 1)), px(2)))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .opacity(g.isFuture ? 0.45 : 1)
+                    RoundedRectangle(cornerRadius: px(22), style: .continuous)
+                        .fill(g.progress.isMet ? ink.fg : ink.f3)
+                        .frame(width: px(44), height: max(area * CGFloat(min(g.progress.current / maxV, 1)), px(2)))
+                        .frame(maxWidth: .infinity)
+                        .opacity(g.isFuture ? 0.45 : 1)
                 }
             }
-            Rectangle()
-                .fill(Color.clear)
-                .frame(height: 1)
-                .overlay(Path { p in p.move(to: .zero); p.addLine(to: CGPoint(x: 2000, y: 0)) }
-                    .stroke(ink.f3, style: StrokeStyle(lineWidth: px(1.2), dash: [px(4), px(3)])))
-                .clipped()
+            ShareDashedLine()
                 .offset(y: -goalY)
-            ShareLabel(text: "\(ctx.goalTargetText(goals.first?.progress ?? ShareGoalProgress(type: ctx.goalType, target: 0, current: 0))) \(ctx.goalUnit)")
-                .offset(y: -goalY - px(6))
         }
-        .frame(height: px(height), alignment: .bottom)
+        .frame(height: area, alignment: .bottom)
+    }
+}
+
+/// 가로 점선 (목표선)
+struct ShareDashedLine: View {
+    @Environment(\.shareInk) private var ink
+    var body: some View {
+        GeometryReader { geo in
+            Path { p in
+                p.move(to: CGPoint(x: 0, y: 0.5))
+                p.addLine(to: CGPoint(x: geo.size.width, y: 0.5))
+            }
+            .stroke(ink.f3, style: StrokeStyle(lineWidth: px(1.2), dash: [px(4), px(3)]))
+        }
+        .frame(height: 1)
+    }
+}
+
+/// 점선 범례 "- - - GOAL 115 KM"
+struct ShareGoalLineLegend: View {
+    let text: String
+    var body: some View {
+        HStack(spacing: px(6)) {
+            ShareDashedLine().frame(width: px(18))
+            ShareLabel(text: text)
+        }
     }
 }
 

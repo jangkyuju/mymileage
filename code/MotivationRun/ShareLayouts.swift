@@ -545,7 +545,9 @@ struct WeekShareLayouts: View {
 
     // E · Editorial — 아웃라인 숫자 + 모서리 기간·횟수
     private var editorial: some View {
-        let week = Calendar(identifier: .iso8601).component(.weekOfYear, from: p.interval.start)
+        var iso = Calendar(identifier: .iso8601)
+        iso.timeZone = ctx.calendar.timeZone // 사용자 시간대 기준 주 번호
+        let week = iso.component(.weekOfYear, from: p.interval.start)
         return ShareCard(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
