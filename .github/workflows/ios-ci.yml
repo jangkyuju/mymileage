@@ -50,6 +50,8 @@ jobs:
       - name: Run unit tests
         run: |
           status=0
+          # 공유 레이아웃 미리보기 PNG 저장 위치 (TEST_RUNNER_ 접두어 → 테스트 프로세스에 SHARE_RENDER_DIR로 전달)
+          export TEST_RUNNER_SHARE_RENDER_DIR="$GITHUB_WORKSPACE/build/share-renders"
           xcodebuild test-without-building \
             -project MotivationRun.xcodeproj \
             -scheme MotivationRun \
@@ -74,3 +76,12 @@ jobs:
             build/TestResults.xcresult
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Upload share layout previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: share-layout-previews
+          path: build/share-renders
+          if-no-files-found: ignore
+          retention-days: 14

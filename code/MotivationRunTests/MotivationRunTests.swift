@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import SwiftUI
 @testable import MotivationRun
 
 final class MotivationRunTests: XCTestCase {
@@ -320,8 +321,90 @@ final class ShareSummaryTests: XCTestCase {
         }
     }
 
+    // MARK: - 레이아웃 전체 렌더링 (3단계)
+
+    /// 1–9월 디자인 샘플(월 총량·횟수) + 10월 3회
+    private var yearRuns: [RunSession] {
+        let months: [(days: Int, km: Double, runs: Int)] = [
+            (31, 62.4, 9), (28, 70.8, 10), (31, 84.2, 12), (30, 117.3, 14), (31, 78.2, 11),
+            (30, 121.6, 14), (31, 101.0, 14), (31, 88.4, 12), (30, 118.4, 15)]
+        var out: [RunSession] = []
+        for (i, m) in months.enumerated() {
+            for k in 0..<m.runs {
+                let day = min(m.days, (k * m.days) / m.runs + 1)
+                let wobble = Double((k * 7 + i * 3) % 5) - 2   // 하루 거리 변화 (합계는 대략 유지)
+                out.append(run(2026, i + 1, day, km: max(2, m.km / Double(m.runs) + wobble * 0.6), pace: 5.9))
+            }
+        }
+        return out + octoberRuns
+    }
+
+    @MainActor
+    func testEveryLayoutRendersInBothInks() throws {
+        let b = builder(yearRuns)
+        let ctx = ShareLayoutContext(unit: .km, goalType: .distance, calendar: cal)
+        var cases: [(name: String, kind: SharePeriodKind, data: ShareLayoutData)] = []
+        cases.append(("1-run", .run, .run(b.runSummary(for: octoberRuns[1]))))
+        cases.append(("2-week", .week, .period(b.periodSummary(.week))))
+        cases.append(("3-month", .month, .period(b.periodSummary(.month))))
+        cases.append(("3-month-sep", .month, .period(b.periodSummary(.month, offset: -1))))
+        cases.append(("4-quarter-q3", .quarter, .period(b.periodSummary(.quarter, offset: -1))))
+        cases.append(("4-quarter-q4", .quarter, .period(b.periodSummary(.quarter))))
+        cases.append(("5-year", .year, .period(b.periodSummary(.year))))
+
+        // CI가 TEST_RUNNER_SHARE_RENDER_DIR를 주면 미리보기 PNG를 저장 (체크무늬 배경 위)
+        let outDir = ProcessInfo.processInfo.environment["SHARE_RENDER_DIR"]
+        if let outDir { try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true) }
+
+        var rendered = 0
+        for c in cases {
+            for v in ShareLayoutCatalog.variants(for: c.kind) {
+                for ink in ShareInk.allCases {
+                    let layout = ShareLayoutView(variant: v, data: c.data, context: ctx)
+                    let image = try XCTUnwrap(ShareExporter.image(layout, ink: ink)?.cgImage, "\(c.name) \(v.letter) \(ink)")
+                    XCTAssertEqual(image.width, 1080)
+                    XCTAssertEqual(image.height, 1920)
+                    let (corner, maxAlpha) = alphaStats(image, step: 11)
+                    XCTAssertEqual(corner, 0, "\(c.name) \(v.letter) \(ink): 배경 투명")
+                    XCTAssertGreaterThan(maxAlpha, 200, "\(c.name) \(v.letter) \(ink): 내용이 그려져야 함")
+                    rendered += 1
+
+                    if let outDir {
+                        let preview = ZStack {
+                            ShareCheckerboard(ink: ink)
+                            layout.environment(\.shareInk, ink)
+                        }
+                        .frame(width: ShareCanvas.size.width, height: ShareCanvas.size.height)
+                        let renderer = ImageRenderer(content: preview)
+                        renderer.scale = 2
+                        if let png = renderer.uiImage?.pngData() {
+                            let name = "\(c.name)-\(v.letter)-\(ink.rawValue).png"
+                            try png.write(to: URL(fileURLWithPath: outDir).appendingPathComponent(name))
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(rendered, (5 + 6 + 6 + 6 + 5 + 5 + 6) * 2)
+    }
+
+    @MainActor
+    func testLayoutsRenderWithNoRuns() throws {
+        let b = builder([])
+        let ctx = ShareLayoutContext(unit: .mile, goalType: .calories, calendar: cal)
+        let empty = RunSession(id: UUID(), hkWorkoutID: nil, date: date(2026, 10, 9), distanceKm: 0,
+                               calories: 0, durationMinutes: 0)
+        for kind in SharePeriodKind.allCases {
+            let data: ShareLayoutData = kind == .run ? .run(b.runSummary(for: empty)) : .period(b.periodSummary(kind))
+            for v in ShareLayoutCatalog.variants(for: kind) {
+                XCTAssertNotNil(ShareExporter.image(ShareLayoutView(variant: v, data: data, context: ctx), ink: .black),
+                                "\(kind) \(v.letter)")
+            }
+        }
+    }
+
     /// (왼쪽 위 픽셀 alpha, 전체 최대 alpha)
-    private func alphaStats(_ cg: CGImage) -> (UInt8, UInt8) {
+    private func alphaStats(_ cg: CGImage, step: Int = 1) -> (UInt8, UInt8) {
         let w = cg.width, h = cg.height
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
         pixels.withUnsafeMutableBytes { buf in
@@ -332,7 +415,7 @@ final class ShareSummaryTests: XCTestCase {
         }
         var maxAlpha: UInt8 = 0
         var i = 3
-        while i < pixels.count { if pixels[i] > maxAlpha { maxAlpha = pixels[i] }; i += 4 }
+        while i < pixels.count { if pixels[i] > maxAlpha { maxAlpha = pixels[i] }; i += 4 * step }
         // CGContext는 아래 왼쪽이 원점이지만 버퍼 첫 줄은 이미지 위쪽 줄
         return (pixels[3], maxAlpha)
     }
