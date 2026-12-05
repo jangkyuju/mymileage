@@ -366,6 +366,15 @@ struct WorkoutSourcePreference: Codable {
     }
 }
 
+// MARK: - Goal history
+
+/// 한 달의 목표 기록. month = "yyyy-MM", 거리 목표의 value는 km 기준.
+struct GoalHistoryEntry: Codable, Equatable {
+    let month: String
+    let type: GoalType
+    let value: Double
+}
+
 // MARK: - ThemeStore (1번: 단일 테마 소스, 저장 키·기본값 유지)
 //
 // 반드시 유지: 저장 키(themeAccent/themeBackground)와 기본값(.blue/.white)은

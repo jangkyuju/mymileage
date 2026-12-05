@@ -450,6 +450,53 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertTrue(ShareLayoutCatalog.isPro(.f))
     }
 
+    // MARK: - 월별 목표 기록
+
+    func testPastMonthsUseTheirOwnGoal() {
+        // 1–6월 100 km, 7월부터 150 km (거리는 km 기준 저장)
+        let history = [GoalHistoryEntry(month: "2026-01", type: .distance, value: 100),
+                       GoalHistoryEntry(month: "2026-07", type: .distance, value: 150)]
+        func goal(_ m: Int, unit: DistanceUnit = .km, type: GoalType = .distance, current: Double = 150) -> Double {
+            SharedDataManager.goalTarget(for: date(2026, m, 1, 0), history: history, currentType: type,
+                                         currentTarget: current, unit: unit, calendar: cal)
+        }
+        XCTAssertEqual(goal(3), 100)
+        XCTAssertEqual(goal(6), 100)
+        XCTAssertEqual(goal(7), 150)
+        XCTAssertEqual(goal(10), 150)
+        // 기록보다 앞선 달은 현재 목표
+        XCTAssertEqual(SharedDataManager.goalTarget(for: date(2025, 12, 1, 0), history: history, currentType: .distance,
+                                                    currentTarget: 150, unit: .km, calendar: cal), 150)
+        // 마일로 바꿔도 같은 거리 목표 (100 km = 62.1 mi)
+        XCTAssertEqual(goal(3, unit: .mile, current: 93.2), 62.1371, accuracy: 0.001)
+        // 목표 종류가 다르면 현재 목표를 쓴다
+        XCTAssertEqual(goal(3, type: .calories, current: 20000), 20000)
+    }
+
+    func testGoalHistoryKeysAndNormalization() {
+        XCTAssertEqual(SharedDataManager.monthKey(date(2026, 3, 9), calendar: cal), "2026-03")
+        XCTAssertEqual(SharedDataManager.normalizedGoal(62.1371, type: .distance, unit: .mile), 100, accuracy: 0.001)
+        XCTAssertEqual(SharedDataManager.normalizedGoal(500, type: .calories, unit: .mile), 500)
+        XCTAssertTrue(SharedDataManager.resettableKeys.contains("goalHistory"))
+        XCTAssertFalse(SharedDataManager.resettableKeys.contains("isPro"))
+    }
+
+    func testYearCardCountsPastMonthsAgainstTheirGoal() {
+        // 1–6월 각 110 km: 100 km 목표였던 달은 달성, 150 km로 바꾼 뒤에는 미달
+        var runs: [RunSession] = []
+        for m in 1...9 { runs.append(run(2026, m, 15, km: 110)) }
+        let history = [GoalHistoryEntry(month: "2026-01", type: .distance, value: 100),
+                       GoalHistoryEntry(month: "2026-07", type: .distance, value: 150)]
+        let b = ShareSummaryBuilder(sessions: runs, goalType: .distance,
+                                    goalTarget: { SharedDataManager.goalTarget(for: $0, history: history, currentType: .distance,
+                                                                               currentTarget: 150, unit: .km, calendar: self.cal) },
+                                    distanceUnit: .km, now: date(2026, 10, 9, 12), calendar: cal)
+        let year = b.periodSummary(.year)
+        XCTAssertEqual(year.monthGoals.prefix(6).filter { $0.progress.isMet }.count, 6)
+        XCTAssertEqual(year.monthGoals[6...8].filter { $0.progress.isMet }.count, 0)
+        XCTAssertEqual(year.settledMetText, "6 of 9 met")
+    }
+
     func testPhotoFileName() {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = .current

@@ -68,6 +68,8 @@ struct ContentView: View {
     @State private var selectedTab: Int = 0
     /// 러닝 상세 → 공유 탭 요청
     @State private var shareRequest: ShareRunRequest? = nil
+    /// 월별 목표 기록 (공유 카드의 지난달 판정)
+    @State private var goalHistory: [GoalHistoryEntry] = []
     @State private var toastMessage: String = ""
     @State private var showToast: Bool = false
     @State private var showCelebration: Bool = false
@@ -246,8 +248,10 @@ struct ContentView: View {
                       themeBackground: themeBackground,
                       tabBarHeight: 88,
                       appLanguage: appLanguage,
+                      goalHistory: goalHistory,
                       isPro: storeManager.isPro,
                       runRequest: shareRequest)
+                .equatable()
                 .opacity(selectedTab == 3 ? 1 : 0)
                 .allowsHitTesting(selectedTab == 3)
 
@@ -285,6 +289,7 @@ struct ContentView: View {
             withAnimation(.easeInOut(duration: 0.15)) { selectedTab = 3 }
         }
         .environmentObject(themeStore)
+        .environment(\.themeStore, themeStore)
         .onChange(of: themeAccent) { themeStore.update(accent: themeAccent, background: themeBackground) }
         .onChange(of: themeBackground) { themeStore.update(accent: themeAccent, background: themeBackground) }
         .overlay(alignment: .bottom) {
@@ -902,6 +907,8 @@ struct ContentView: View {
         distanceUnit     = SharedDataManager.shared.getDistanceUnit()
         appLanguage      = SharedDataManager.shared.getLanguage()
         notificationSettings = SharedDataManager.shared.getNotificationSettings()
+        SharedDataManager.shared.ensureGoalRecordedForCurrentMonth()
+        goalHistory      = SharedDataManager.shared.getGoalHistory()
 
         lastSync        = stats?.lastSyncTime
         isAuthorized    = HealthKitService.shared.hasRequestedAuthorization()
@@ -1547,7 +1554,7 @@ struct SettingsTabView: View {
                                                 ? goalTarget * DistanceUnit.mile.conversionFromKm
                                                 : goalTarget / DistanceUnit.mile.conversionFromKm
                                             goalTarget = converted
-                                            SharedDataManager.shared.saveGoal(type: goalType, target: converted)
+                                            SharedDataManager.shared.saveGoal(type: goalType, target: converted, unit: newUnit)
                                         }
                                         saveAll()
                                     }

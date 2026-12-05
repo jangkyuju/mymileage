@@ -36,6 +36,23 @@ extension EnvironmentValues {
     }
 }
 
+/// 부모(ContentView)가 다시 그려져도 입력이 같으면 공유 화면은 다시 계산하지 않는다.
+/// (저장·구매 클로저는 비교할 수 없어 빼고 비교 — ContentView는 기본값만 쓴다)
+extension ShareView: Equatable {
+    static func == (a: ShareView, b: ShareView) -> Bool {
+        a.goalType == b.goalType && a.goalTarget == b.goalTarget && a.distanceUnit == b.distanceUnit
+            && a.themeAccent == b.themeAccent && a.themeBackground == b.themeBackground
+            && a.tabBarHeight == b.tabBarHeight && a.appLanguage == b.appLanguage
+            && a.goalHistory == b.goalHistory && a.isPro == b.isPro && a.runRequest == b.runRequest
+            && a.sessions.count == b.sessions.count
+            && zip(a.sessions, b.sessions).allSatisfy {
+                $0.id == $1.id && $0.date == $1.date
+                    && $0.distanceKm == $1.distanceKm && $0.durationMinutes == $1.durationMinutes
+                    && $0.calories == $1.calories
+            }
+    }
+}
+
 /// 화면 아래 토스트 한 개
 struct ShareToastMessage: Equatable {
     let id = UUID()
@@ -59,6 +76,8 @@ struct ShareView: View {
     let themeBackground: ThemeBackground
     var tabBarHeight: CGFloat = 88
     var appLanguage: AppLanguage = .english
+    /// 월별 목표 기록 — 지난달은 그 달의 목표로 판정
+    var goalHistory: [GoalHistoryEntry] = []
     /// Pro 구매자: B–F 레이아웃 저장 가능
     var isPro: Bool = false
     /// 잠긴 레이아웃에서 "Pro로 잠금 해제"를 누르면 구매
@@ -89,10 +108,15 @@ struct ShareView: View {
     private func t(_ key: LK) -> String { L(key, appLanguage) }
     /// 화면 날짜는 앱 언어로 (카드 안 글자는 디자인대로 영어 고정)
     private func uiDate(_ date: Date, _ template: String) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: appLanguage == .chinese ? "zh-Hans" : appLanguage.rawValue)
-        f.setLocalizedDateFormatFromTemplate(template)
-        return f.string(from: date)
+        let localeID = appLanguage == .chinese ? "zh-Hans" : appLanguage.rawValue
+        let tz = TimeZone.current
+        return ShareDateFormats.formatter(key: "ui|\(template)|\(localeID)|\(tz.identifier)") {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: localeID)
+            f.timeZone = tz
+            f.setLocalizedDateFormatFromTemplate(template)
+            return f
+        }.string(from: date)
     }
     private func isLocked(_ v: ShareLayoutVariant) -> Bool { !isPro && ShareLayoutCatalog.isPro(v) }
     private var currentVariant: ShareLayoutVariant { variants[kind] ?? .a }
@@ -102,7 +126,11 @@ struct ShareView: View {
     private var builder: ShareSummaryBuilder {
         ShareSummaryBuilder(sessions: sessions,
                             goalType: goalType,
-                            goalTarget: { _ in goalTarget },
+                            goalTarget: { [goalHistory, goalType, goalTarget, distanceUnit] month in
+                                SharedDataManager.goalTarget(for: month, history: goalHistory,
+                                                             currentType: goalType, currentTarget: goalTarget,
+                                                             unit: distanceUnit)
+                            },
                             distanceUnit: distanceUnit)
     }
     private var context: ShareLayoutContext {
@@ -402,18 +430,33 @@ struct ShareView: View {
 
     private var dots: some View {
         let selected = variants[kind] ?? .a
-        return HStack(spacing: 5) {
+        return HStack(spacing: 0) {
             ForEach(variantList) { v in
                 let on = v == selected
-                Capsule()
-                    .fill(on ? accent : tokens.subText.opacity(0.35))
-                    .frame(width: on ? 16 : 6, height: 6)
-                    .animation(.easeInOut(duration: 0.15), value: on)
-                    .onTapGesture { variants[kind] = v }
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { variants[kind] = v }
+                } label: {
+                    Capsule()
+                        .fill(on ? accent : tokens.subText.opacity(0.35))
+                        .frame(width: on ? 16 : 6, height: 6)
+                        .animation(.easeInOut(duration: 0.15), value: on)
+                        .frame(width: 26, height: 36) // 손가락으로 누르기 쉬운 크기
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .frame(height: 20)
+        .frame(height: 36)
         .accessibilityElement(children: .ignore)
+        .accessibilityAdjustableAction { direction in
+            let list = variantList
+            guard let i = list.firstIndex(of: selected) else { return }
+            switch direction {
+            case .increment: if i + 1 < list.count { variants[kind] = list[i + 1] }
+            case .decrement: if i > 0 { variants[kind] = list[i - 1] }
+            @unknown default: break
+            }
+        }
         .accessibilityLabel(String(format: t(.shareLayoutA11yFmt), ShareLayoutCatalog.title(kind, selected)))
         .accessibilityValue(String(format: t(.sharePositionFmt), (variantList.firstIndex(of: selected) ?? 0) + 1, variantList.count))
     }

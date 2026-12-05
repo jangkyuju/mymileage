@@ -73,6 +73,23 @@ struct ShareLayoutView: View {
     }
 }
 
+// MARK: - Date formatter cache
+
+/// DateFormatter는 만들기 비싸서 형식·언어·시간대별로 한 번만 만든다.
+enum ShareDateFormats {
+    private static var cache: [String: DateFormatter] = [:]
+    private static let lock = NSLock()
+
+    static func formatter(key: String, make: () -> DateFormatter) -> DateFormatter {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = cache[key] { return cached }
+        let created = make()
+        cache[key] = created
+        return created
+    }
+}
+
 // MARK: - Context (단위·목표·날짜 형식)
 
 struct ShareLayoutContext {
@@ -115,12 +132,15 @@ struct ShareLayoutContext {
 
     // 날짜 (카드 글자는 영어 고정)
     func format(_ date: Date, _ pattern: String) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.dateFormat = pattern
-        return f.string(from: date)
+        let cal = calendar
+        return ShareDateFormats.formatter(key: "posix|\(pattern)|\(cal.identifier)|\(cal.timeZone.identifier)") {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.calendar = cal
+            f.timeZone = cal.timeZone
+            f.dateFormat = pattern
+            return f
+        }.string(from: date)
     }
     func monthGoalLabel(_ monthStart: Date) -> String { format(monthStart, "MMM") + " goal" }
     func lastMoment(_ p: PeriodShareSummary) -> Date { p.interval.end.addingTimeInterval(-1) }
