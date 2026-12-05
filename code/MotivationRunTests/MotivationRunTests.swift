@@ -132,3 +132,161 @@ final class MotivationRunTests: XCTestCase {
     }
 
 }
+
+// MARK: - 공유 화면 데이터 계산 (ShareSummary)
+
+final class ShareSummaryTests: XCTestCase {
+
+    // 디자인 샘플과 같은 데이터: 10/3 3.4 km, 10/6(화) 8.0 km, 10/8(목) 5.4 km, 페이스 5'36"/km, 오늘 10/9(금)
+    private var cal: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Seoul")!
+        return c
+    }
+
+    private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 7) -> Date {
+        cal.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+    }
+
+    private func run(_ y: Int, _ m: Int, _ d: Int, km: Double, pace: Double = 5.6) -> RunSession {
+        RunSession(id: UUID(), hkWorkoutID: nil, date: date(y, m, d), distanceKm: km,
+                   calories: km * 60, durationMinutes: km * pace)
+    }
+
+    private var octoberRuns: [RunSession] {
+        [run(2026, 10, 3, km: 3.4), run(2026, 10, 6, km: 8.0), run(2026, 10, 8, km: 5.4)]
+    }
+
+    private func builder(_ sessions: [RunSession],
+                         now: Date? = nil,
+                         unit: DistanceUnit = .km,
+                         goal: Double = 115,
+                         calendar: Calendar? = nil) -> ShareSummaryBuilder {
+        ShareSummaryBuilder(sessions: sessions,
+                            goalType: .distance,
+                            goalTarget: { _ in goal },
+                            distanceUnit: unit,
+                            now: now ?? date(2026, 10, 9, 12),
+                            calendar: calendar ?? cal)
+    }
+
+    func testWeekStartsMondayAndCountsOnlyThatWeek() {
+        var sundayFirst = cal
+        sundayFirst.firstWeekday = 1
+        let week = builder(octoberRuns, calendar: sundayFirst).periodSummary(.week)
+
+        XCTAssertEqual(week.interval.start, cal.startOfDay(for: date(2026, 10, 5)))
+        XCTAssertEqual(week.interval.end, cal.startOfDay(for: date(2026, 10, 12)))
+        XCTAssertTrue(week.isInProgress)
+        XCTAssertEqual(week.totals.runs, 2)
+        XCTAssertEqual(week.totals.distanceKm, 13.4, accuracy: 0.001)
+        XCTAssertEqual(week.days.count, 7)
+        XCTAssertEqual(week.days.map(\.distanceKm), [0, 8.0, 0, 5.4, 0, 0, 0])
+        XCTAssertTrue(week.days[4].isCurrent)       // 금 10/9 = 오늘
+        XCTAssertFalse(week.days[4].isFuture)
+        XCTAssertTrue(week.days[5].isFuture)        // 토
+        XCTAssertEqual(ShareFormat.clock(minutes: week.totals.durationMinutes), "1:15:02")
+        XCTAssertEqual(ShareFormat.pace(minPerKm: week.totals.paceMinPerKm, unit: .km), "5'36\"")
+    }
+
+    func testWeekMonthGoalCountsWholeMonthToDate() {
+        // "Oct goal · to 10/9" — 주 밖의 10/3 러닝도 포함해 16.8 / 115 km
+        let week = builder(octoberRuns).periodSummary(.week)
+        XCTAssertEqual(week.monthGoals.count, 1)
+        let goal = week.monthGoals[0].progress
+        XCTAssertEqual(goal.current, 16.8, accuracy: 0.001)
+        XCTAssertEqual(goal.target, 115)
+        XCTAssertEqual(goal.percent, 14)
+        XCTAssertFalse(goal.isMet)
+    }
+
+    func testRunSummaryGoalCountsUpToThisRun() {
+        let b = builder(octoberRuns)
+        let tuesday = octoberRuns[1]
+        let summary = b.runSummary(for: tuesday)
+        // 10/1 ~ 10/6 러닝까지: 3.4 + 8.0 = 11.4 km (10/8은 제외)
+        XCTAssertEqual(summary.monthGoal.current, 11.4, accuracy: 0.001)
+        XCTAssertEqual(summary.monthGoal.percent, 9)
+        XCTAssertEqual(b.latestSession?.distanceKm, 5.4)
+        XCTAssertEqual(ShareFormat.distance(tuesday.distanceKm, unit: .km, decimals: 2), "8.00")
+        XCTAssertEqual(ShareFormat.clock(minutes: tuesday.durationMinutes), "44:48")
+    }
+
+    func testMonthInProgressAndPreviousEmptyMonth() {
+        let b = builder(octoberRuns)
+        let oct = b.periodSummary(.month)
+        XCTAssertTrue(oct.isInProgress)
+        XCTAssertEqual(oct.days.count, 31)
+        XCTAssertEqual(oct.totals.runs, 3)
+        XCTAssertEqual(oct.totals.distanceKm, 16.8, accuracy: 0.001)
+        XCTAssertEqual(oct.monthGoals.count, 1)
+        XCTAssertTrue(oct.monthGoals[0].isCurrent)
+        XCTAssertEqual(oct.days.filter(\.isFuture).count, 22) // 10/10 ~ 10/31
+
+        let sep = b.periodSummary(.month, offset: -1)
+        XCTAssertFalse(sep.isInProgress)
+        XCTAssertEqual(sep.days.count, 30)
+        XCTAssertEqual(sep.totals.runs, 0)
+        XCTAssertEqual(sep.days.filter(\.isFuture).count, 0)
+        XCTAssertEqual(sep.monthGoals[0].progress.percent, 0)
+    }
+
+    func testQuarterMonthGoalsMetAndFuture() {
+        let sessions = [run(2026, 7, 10, km: 120), run(2026, 8, 10, km: 80),
+                        run(2026, 9, 10, km: 118.4)] + octoberRuns
+        let b = builder(sessions)
+
+        let q3 = b.periodSummary(.quarter, offset: -1)
+        XCTAssertFalse(q3.isInProgress)
+        XCTAssertEqual(q3.interval.start, cal.startOfDay(for: date(2026, 7, 1)))
+        XCTAssertEqual(q3.months.count, 3)
+        XCTAssertEqual(q3.months.map(\.distanceKm), [120, 80, 118.4])
+        XCTAssertEqual(q3.monthsMet, 2)
+        XCTAssertEqual(q3.monthsCounted, 3)
+        XCTAssertEqual(q3.monthGoals[2].progress.percent, 102)
+
+        let q4 = b.periodSummary(.quarter)
+        XCTAssertTrue(q4.isInProgress)
+        XCTAssertEqual(q4.monthGoals.map(\.isFuture), [false, true, true])
+        XCTAssertEqual(q4.monthGoals.map(\.isCurrent), [true, false, false])
+        XCTAssertEqual(q4.monthsCounted, 1)
+        XCTAssertEqual(q4.monthGoals[1].progress.current, 0)
+    }
+
+    func testYearHasEveryDayAndTwelveMonths() {
+        let year = builder(octoberRuns).periodSummary(.year)
+        XCTAssertEqual(year.days.count, 365)
+        XCTAssertEqual(year.months.count, 12)
+        XCTAssertEqual(year.monthGoals.filter(\.isFuture).count, 2) // 11월, 12월
+        XCTAssertEqual(year.days.filter { $0.level > 0 }.count, 3)
+    }
+
+    func testMileGoalComparesInDisplayUnit() {
+        // 목표는 사용자 단위(mi)로 저장됨: 16.8 km = 10.44 mi → 50 mi의 20%
+        let week = builder(octoberRuns, unit: .mile, goal: 50).periodSummary(.week)
+        XCTAssertEqual(week.monthGoals[0].progress.current, 16.8 * 0.621371, accuracy: 0.001)
+        XCTAssertEqual(week.monthGoals[0].progress.percent, 20)
+        XCTAssertEqual(ShareFormat.pace(minPerKm: 5.6, unit: .mile), "9'01\"")
+        XCTAssertEqual(ShareFormat.distance(16.8, unit: .mile), "10.4")
+    }
+
+    func testPercentRoundsDownBelowGoal() {
+        let p = ShareGoalProgress(type: .distance, target: 100, current: 99.9)
+        XCTAssertEqual(p.percent, 99)
+        XCTAssertFalse(p.isMet)
+        XCTAssertEqual(ShareGoalProgress(type: .distance, target: 0, current: 5).fraction, 0)
+    }
+
+    func testIntensityLevels() {
+        XCTAssertEqual(ShareSummaryBuilder.intensityLevel(km: 0, runs: 0, averageKm: 6.7), 0)
+        XCTAssertEqual(ShareSummaryBuilder.intensityLevel(km: 3.4, runs: 1, averageKm: 6.7), 1)
+        XCTAssertEqual(ShareSummaryBuilder.intensityLevel(km: 6.7, runs: 1, averageKm: 6.7), 2)
+        XCTAssertEqual(ShareSummaryBuilder.intensityLevel(km: 9.0, runs: 1, averageKm: 6.7), 3)
+    }
+
+    func testShortDurationFormat() {
+        XCTAssertEqual(ShareFormat.shortDuration(minutes: 75.04), "1h15m")
+        XCTAssertEqual(ShareFormat.shortDuration(minutes: 44.8), "45m")
+        XCTAssertEqual(ShareFormat.shortDuration(minutes: 84 * 60 + 29), "84h29m")
+    }
+}

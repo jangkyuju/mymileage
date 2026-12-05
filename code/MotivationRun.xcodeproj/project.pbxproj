@@ -23,6 +23,7 @@
 		66B64C1D2F3EB27F0046DB87 /* MotivationRunWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 66B64C092F3EB2740046DB87 /* MotivationRunWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		66B64C282F434FC80046DB87 /* SharedDataManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66B64C272F434FC80046DB87 /* SharedDataManager.swift */; };
 		66B64C2C2F4360DF0046DB87 /* SharedDataManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66B64C272F434FC80046DB87 /* SharedDataManager.swift */; };
+		AABBCC0011223344556677A2 /* ShareSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A1 /* ShareSummary.swift */; };
 		AABBCC001122334455667702 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC001122334455667701 /* Models.swift */; };
 		AABBCC001122334455667703 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC001122334455667701 /* Models.swift */; };
 		AABBCC001122334455667705 /* HealthKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC001122334455667704 /* HealthKitService.swift */; };
@@ -106,6 +107,7 @@
 		66B64C1A2F3EB27F0046DB87 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		66B64C222F3EB28C0046DB87 /* MotivationRunWidgetExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MotivationRunWidgetExtension.entitlements; sourceTree = "<group>"; };
 		66B64C272F434FC80046DB87 /* SharedDataManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedDataManager.swift; sourceTree = "<group>"; };
+		AABBCC0011223344556677A1 /* ShareSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSummary.swift; sourceTree = "<group>"; };
 		AABBCC001122334455667701 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		AABBCC001122334455667704 /* HealthKitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitService.swift; sourceTree = "<group>"; };
 		AABBCC001122334455667791 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
@@ -193,6 +195,7 @@
 				66B2F49C2FE2344A00409853 /* RunSessionDetailView.swift */,
 				66B64C042F3EB22D0046DB87 /* MotivationRun.entitlements */,
 				AABBCC001122334455667701 /* Models.swift */,
+				AABBCC0011223344556677A1 /* ShareSummary.swift */,
 				AABBCC001122334455667704 /* HealthKitService.swift */,
 				AABBCC001122334455667791 /* OnboardingView.swift */,
 				AABBCC001122334455667708 /* NotificationManager.swift */,
@@ -450,6 +453,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AABBCC001122334455667702 /* Models.swift in Sources */,
+				AABBCC0011223344556677A2 /* ShareSummary.swift in Sources */,
 				AABBCC001122334455667705 /* HealthKitService.swift in Sources */,
 				AABBCC001122334455667790 /* OnboardingView.swift in Sources */,
 				AABBCC001122334455667709 /* NotificationManager.swift in Sources */,
