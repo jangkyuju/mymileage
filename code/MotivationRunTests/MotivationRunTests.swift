@@ -420,6 +420,21 @@ final class ShareSummaryTests: XCTestCase {
         return (pixels[3], maxAlpha)
     }
 
+    func testShareStringsFormatInEveryLanguage() {
+        for lang in AppLanguage.allCases {
+            XCTAssertTrue(String(format: L(.shareWeeksAgoFmt, lang), 3).contains("3"), "\(lang)")
+            XCTAssertTrue(String(format: L(.shareMonthsAgoFmt, lang), 4).contains("4"), "\(lang)")
+            XCTAssertTrue(String(format: L(.shareYearsAgoFmt, lang), 2).contains("2"), "\(lang)")
+            let pos = String(format: L(.sharePositionFmt, lang), 2, 6)
+            XCTAssertTrue(pos.contains("2") && pos.contains("6"), "\(lang): \(pos)")
+            XCTAssertTrue(String(format: L(.shareLayoutA11yFmt, lang), "B · Split").contains("B · Split"), "\(lang)")
+            XCTAssertNotEqual(L(.shareSaveImage, lang), "shareSaveImage", "\(lang)")
+        }
+        XCTAssertEqual(L(.shareSaveImage, .korean), "이미지 저장")
+        XCTAssertFalse(ShareLayoutCatalog.isPro(.a))
+        XCTAssertTrue(ShareLayoutCatalog.isPro(.f))
+    }
+
     func testPhotoFileName() {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = .current

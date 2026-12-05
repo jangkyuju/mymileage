@@ -261,6 +261,41 @@ enum LK: String {
     case hkGuideAlertTitle
     case hkGuideAlertMessage
     case hkGuideOpenButton
+    // Share screen
+    case shareTitle
+    case shareKindRun
+    case shareKindWeek
+    case shareKindMonth
+    case shareKindQuarter
+    case shareKindYear
+    case shareThisWeek
+    case shareLastWeek
+    case shareWeeksAgoFmt
+    case shareThisMonth
+    case shareLastMonth
+    case shareMonthsAgoFmt
+    case shareThisQuarter
+    case shareLastQuarter
+    case shareThisYear
+    case shareLastYear
+    case shareYearsAgoFmt
+    case sharePrevious
+    case shareNext
+    case shareTextColor
+    case shareInkWhite
+    case shareInkBlack
+    case shareSaveImage
+    case shareSaved
+    case shareDenied
+    case shareFailed
+    case shareNoRunsTitle
+    case shareNoRunsBody
+    case shareNoRunsShort
+    case shareUnlockPro
+    case shareProLayoutNote
+    case shareLayoutA11yFmt
+    case sharePositionFmt
+    case shareThisRunA11y
 }
 
 // MARK: - Global Localization Function
@@ -483,6 +518,40 @@ private enum Strings {
             .hkGuideAlertTitle:         "Manage Health Permissions",
             .hkGuideAlertMessage:       "Open the Health app → Sharing tab → Apps → MyMileage to manage permissions.",
             .hkGuideOpenButton:         "Open Health App",
+            .shareTitle:               "Share",
+            .shareKindRun:             "Run",
+            .shareKindWeek:            "Week",
+            .shareKindMonth:           "Month",
+            .shareKindQuarter:         "Quarter",
+            .shareKindYear:            "Year",
+            .shareThisWeek:            "This week",
+            .shareLastWeek:            "Last week",
+            .shareWeeksAgoFmt:         "%d weeks ago",
+            .shareThisMonth:           "This month",
+            .shareLastMonth:           "Last month",
+            .shareMonthsAgoFmt:        "%d months ago",
+            .shareThisQuarter:         "This quarter",
+            .shareLastQuarter:         "Last quarter",
+            .shareThisYear:            "This year",
+            .shareLastYear:            "Last year",
+            .shareYearsAgoFmt:         "%d years ago",
+            .sharePrevious:            "Previous",
+            .shareNext:                "Next",
+            .shareTextColor:           "Text color",
+            .shareInkWhite:            "White",
+            .shareInkBlack:            "Black",
+            .shareSaveImage:           "Save image",
+            .shareSaved:               "Saved to Photos",
+            .shareDenied:              "Allow Photos access in Settings",
+            .shareFailed:              "Couldn't save the image",
+            .shareNoRunsTitle:         "No runs to share yet",
+            .shareNoRunsBody:          "Your runs from Apple Health will show up here.",
+            .shareNoRunsShort:         "No runs yet",
+            .shareUnlockPro:           "Unlock with Pro",
+            .shareProLayoutNote:       "This layout is part of Pro",
+            .shareLayoutA11yFmt:       "Layout %@",
+            .sharePositionFmt:         "%d of %d",
+            .shareThisRunA11y:         "Share this run",
         ],
 
         // ─────────── KOREAN ───────────
@@ -694,6 +763,40 @@ private enum Strings {
             .hkGuideAlertTitle:         "건강 권한 관리",
             .hkGuideAlertMessage:       "건강 앱 → 공유 탭 → 앱 → MyMileage에서 권한을 설정할 수 있어요.",
             .hkGuideOpenButton:         "건강 앱 열기",
+            .shareTitle:               "공유",
+            .shareKindRun:             "러닝",
+            .shareKindWeek:            "주간",
+            .shareKindMonth:           "월간",
+            .shareKindQuarter:         "분기",
+            .shareKindYear:            "연간",
+            .shareThisWeek:            "이번 주",
+            .shareLastWeek:            "지난주",
+            .shareWeeksAgoFmt:         "%d주 전",
+            .shareThisMonth:           "이번 달",
+            .shareLastMonth:           "지난달",
+            .shareMonthsAgoFmt:        "%d개월 전",
+            .shareThisQuarter:         "이번 분기",
+            .shareLastQuarter:         "지난 분기",
+            .shareThisYear:            "올해",
+            .shareLastYear:            "작년",
+            .shareYearsAgoFmt:         "%d년 전",
+            .sharePrevious:            "이전",
+            .shareNext:                "다음",
+            .shareTextColor:           "글자색",
+            .shareInkWhite:            "흰색",
+            .shareInkBlack:            "검은색",
+            .shareSaveImage:           "이미지 저장",
+            .shareSaved:               "사진에 저장했어요",
+            .shareDenied:              "설정에서 사진 접근을 허용해 주세요",
+            .shareFailed:              "이미지를 저장하지 못했어요",
+            .shareNoRunsTitle:         "공유할 러닝이 아직 없어요",
+            .shareNoRunsBody:          "Apple 건강의 러닝 기록이 여기에 표시돼요.",
+            .shareNoRunsShort:         "러닝 없음",
+            .shareUnlockPro:           "Pro로 잠금 해제",
+            .shareProLayoutNote:       "Pro 전용 레이아웃이에요",
+            .shareLayoutA11yFmt:       "레이아웃 %@",
+            .sharePositionFmt:         "%d / %d",
+            .shareThisRunA11y:         "이 러닝 공유",
         ],
 
         // ─────────── GERMAN ───────────
@@ -905,6 +1008,40 @@ private enum Strings {
             .hkGuideAlertTitle:         "Gesundheit-Berechtigungen verwalten",
             .hkGuideAlertMessage:       "Gesundheit-App → Teilen → Apps → MyMileage, um Berechtigungen anzupassen.",
             .hkGuideOpenButton:         "Gesundheit-App öffnen",
+            .shareTitle:               "Teilen",
+            .shareKindRun:             "Lauf",
+            .shareKindWeek:            "Woche",
+            .shareKindMonth:           "Monat",
+            .shareKindQuarter:         "Quartal",
+            .shareKindYear:            "Jahr",
+            .shareThisWeek:            "Diese Woche",
+            .shareLastWeek:            "Letzte Woche",
+            .shareWeeksAgoFmt:         "Vor %d Wochen",
+            .shareThisMonth:           "Dieser Monat",
+            .shareLastMonth:           "Letzter Monat",
+            .shareMonthsAgoFmt:        "Vor %d Monaten",
+            .shareThisQuarter:         "Dieses Quartal",
+            .shareLastQuarter:         "Letztes Quartal",
+            .shareThisYear:            "Dieses Jahr",
+            .shareLastYear:            "Letztes Jahr",
+            .shareYearsAgoFmt:         "Vor %d Jahren",
+            .sharePrevious:            "Zurück",
+            .shareNext:                "Weiter",
+            .shareTextColor:           "Textfarbe",
+            .shareInkWhite:            "Weiß",
+            .shareInkBlack:            "Schwarz",
+            .shareSaveImage:           "Bild speichern",
+            .shareSaved:               "In Fotos gespeichert",
+            .shareDenied:              "Erlaube den Fotozugriff in den Einstellungen",
+            .shareFailed:              "Bild konnte nicht gespeichert werden",
+            .shareNoRunsTitle:         "Noch keine Läufe zum Teilen",
+            .shareNoRunsBody:          "Deine Läufe aus Apple Health erscheinen hier.",
+            .shareNoRunsShort:         "Noch keine Läufe",
+            .shareUnlockPro:           "Mit Pro freischalten",
+            .shareProLayoutNote:       "Dieses Layout gehört zu Pro",
+            .shareLayoutA11yFmt:       "Layout %@",
+            .sharePositionFmt:         "%d von %d",
+            .shareThisRunA11y:         "Diesen Lauf teilen",
         ],
 
         // ─────────── FRENCH ───────────
@@ -1116,6 +1253,40 @@ private enum Strings {
             .hkGuideAlertTitle:         "Gérer les autorisations Santé",
             .hkGuideAlertMessage:       "Santé → Partage → Applications → MyMileage pour modifier les autorisations.",
             .hkGuideOpenButton:         "Ouvrir Santé",
+            .shareTitle:               "Partager",
+            .shareKindRun:             "Course",
+            .shareKindWeek:            "Semaine",
+            .shareKindMonth:           "Mois",
+            .shareKindQuarter:         "Trimestre",
+            .shareKindYear:            "Année",
+            .shareThisWeek:            "Cette semaine",
+            .shareLastWeek:            "La semaine dernière",
+            .shareWeeksAgoFmt:         "Il y a %d semaines",
+            .shareThisMonth:           "Ce mois-ci",
+            .shareLastMonth:           "Le mois dernier",
+            .shareMonthsAgoFmt:        "Il y a %d mois",
+            .shareThisQuarter:         "Ce trimestre",
+            .shareLastQuarter:         "Le trimestre dernier",
+            .shareThisYear:            "Cette année",
+            .shareLastYear:            "L'année dernière",
+            .shareYearsAgoFmt:         "Il y a %d ans",
+            .sharePrevious:            "Précédent",
+            .shareNext:                "Suivant",
+            .shareTextColor:           "Couleur du texte",
+            .shareInkWhite:            "Blanc",
+            .shareInkBlack:            "Noir",
+            .shareSaveImage:           "Enregistrer l'image",
+            .shareSaved:               "Enregistrée dans Photos",
+            .shareDenied:              "Autorisez l'accès à Photos dans Réglages",
+            .shareFailed:              "Impossible d'enregistrer l'image",
+            .shareNoRunsTitle:         "Aucune course à partager",
+            .shareNoRunsBody:          "Vos courses d'Apple Santé apparaîtront ici.",
+            .shareNoRunsShort:         "Aucune course",
+            .shareUnlockPro:           "Débloquer avec Pro",
+            .shareProLayoutNote:       "Cette mise en page fait partie de Pro",
+            .shareLayoutA11yFmt:       "Mise en page %@",
+            .sharePositionFmt:         "%d sur %d",
+            .shareThisRunA11y:         "Partager cette course",
         ],
 
         // ─────────── CHINESE ───────────
@@ -1327,6 +1498,40 @@ private enum Strings {
             .hkGuideAlertTitle:         "管理健康权限",
             .hkGuideAlertMessage:       "健康 App → 共享 → App → MyMileage，即可修改权限。",
             .hkGuideOpenButton:         "打开健康 App",
+            .shareTitle:               "分享",
+            .shareKindRun:             "跑步",
+            .shareKindWeek:            "周",
+            .shareKindMonth:           "月",
+            .shareKindQuarter:         "季度",
+            .shareKindYear:            "年",
+            .shareThisWeek:            "本周",
+            .shareLastWeek:            "上周",
+            .shareWeeksAgoFmt:         "%d 周前",
+            .shareThisMonth:           "本月",
+            .shareLastMonth:           "上个月",
+            .shareMonthsAgoFmt:        "%d 个月前",
+            .shareThisQuarter:         "本季度",
+            .shareLastQuarter:         "上季度",
+            .shareThisYear:            "今年",
+            .shareLastYear:            "去年",
+            .shareYearsAgoFmt:         "%d 年前",
+            .sharePrevious:            "上一个",
+            .shareNext:                "下一个",
+            .shareTextColor:           "文字颜色",
+            .shareInkWhite:            "白色",
+            .shareInkBlack:            "黑色",
+            .shareSaveImage:           "保存图片",
+            .shareSaved:               "已保存到照片",
+            .shareDenied:              "请在设置中允许访问照片",
+            .shareFailed:              "无法保存图片",
+            .shareNoRunsTitle:         "还没有可分享的跑步",
+            .shareNoRunsBody:          "你在 Apple 健康中的跑步记录会显示在这里。",
+            .shareNoRunsShort:         "暂无跑步",
+            .shareUnlockPro:           "升级 Pro 解锁",
+            .shareProLayoutNote:       "此布局为 Pro 专属",
+            .shareLayoutA11yFmt:       "布局 %@",
+            .sharePositionFmt:         "第 %d 个，共 %d 个",
+            .shareThisRunA11y:         "分享这次跑步",
         ],
 
         // ─────────── SPANISH ───────────
@@ -1538,6 +1743,40 @@ private enum Strings {
             .hkGuideAlertTitle:         "Gestionar permisos de Salud",
             .hkGuideAlertMessage:       "Salud → Compartir → Apps → MyMileage para ajustar los permisos.",
             .hkGuideOpenButton:         "Abrir Salud",
+            .shareTitle:               "Compartir",
+            .shareKindRun:             "Carrera",
+            .shareKindWeek:            "Semana",
+            .shareKindMonth:           "Mes",
+            .shareKindQuarter:         "Trimestre",
+            .shareKindYear:            "Año",
+            .shareThisWeek:            "Esta semana",
+            .shareLastWeek:            "La semana pasada",
+            .shareWeeksAgoFmt:         "Hace %d semanas",
+            .shareThisMonth:           "Este mes",
+            .shareLastMonth:           "El mes pasado",
+            .shareMonthsAgoFmt:        "Hace %d meses",
+            .shareThisQuarter:         "Este trimestre",
+            .shareLastQuarter:         "El trimestre pasado",
+            .shareThisYear:            "Este año",
+            .shareLastYear:            "El año pasado",
+            .shareYearsAgoFmt:         "Hace %d años",
+            .sharePrevious:            "Anterior",
+            .shareNext:                "Siguiente",
+            .shareTextColor:           "Color del texto",
+            .shareInkWhite:            "Blanco",
+            .shareInkBlack:            "Negro",
+            .shareSaveImage:           "Guardar imagen",
+            .shareSaved:               "Guardada en Fotos",
+            .shareDenied:              "Permite el acceso a Fotos en Ajustes",
+            .shareFailed:              "No se pudo guardar la imagen",
+            .shareNoRunsTitle:         "Aún no hay carreras para compartir",
+            .shareNoRunsBody:          "Tus carreras de Apple Salud aparecerán aquí.",
+            .shareNoRunsShort:         "Aún no hay carreras",
+            .shareUnlockPro:           "Desbloquear con Pro",
+            .shareProLayoutNote:       "Este diseño es parte de Pro",
+            .shareLayoutA11yFmt:       "Diseño %@",
+            .sharePositionFmt:         "%d de %d",
+            .shareThisRunA11y:         "Compartir esta carrera",
         ],
     ]
 }

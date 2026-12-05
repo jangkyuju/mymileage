@@ -101,7 +101,7 @@ struct RunSessionDetailView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundColor(cAccent)
                     }
-                    .accessibilityLabel("Share this run")
+                    .accessibilityLabel(t(.shareThisRunA11y))
                 }
             }
             ToolbarItemGroup(placement: .keyboard) {

@@ -51,6 +51,11 @@ struct ShareView: View {
     let themeAccent: ThemeAccent
     let themeBackground: ThemeBackground
     var tabBarHeight: CGFloat = 88
+    var appLanguage: AppLanguage = .english
+    /// Pro 구매자: B–F 레이아웃 저장 가능
+    var isPro: Bool = false
+    /// 잠긴 레이아웃에서 "Pro로 잠금 해제"를 누르면 구매
+    var onUnlockPro: () async -> Void = { _ = await StoreManager.shared.purchasePro() }
     /// 러닝 상세의 공유 버튼으로 들어온 요청 — 바뀔 때마다 Run 탭에서 그 러닝을 연다.
     var runRequest: ShareRunRequest? = nil
     /// 렌더링된 1080×1920 투명 PNG를 저장한다. 기본: 사진 앱 (SharePhotoSaver)
@@ -71,6 +76,19 @@ struct ShareView: View {
 
     private var tokens: ThemeTokens { ThemeTokens(background: themeBackground, accent: themeAccent) }
     private var accent: Color { tokens.accentColor }
+
+    // MARK: Language / Pro
+
+    private func t(_ key: LK) -> String { L(key, appLanguage) }
+    /// 화면 날짜는 앱 언어로 (카드 안 글자는 디자인대로 영어 고정)
+    private func uiDate(_ date: Date, _ template: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: appLanguage == .chinese ? "zh-Hans" : appLanguage.rawValue)
+        f.setLocalizedDateFormatFromTemplate(template)
+        return f.string(from: date)
+    }
+    private func isLocked(_ v: ShareLayoutVariant) -> Bool { !isPro && ShareLayoutCatalog.isPro(v) }
+    private var currentVariant: ShareLayoutVariant { variants[kind] ?? .a }
 
     // MARK: Data
 
@@ -141,7 +159,7 @@ struct ShareView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .navigationTitle("Share")
+            .navigationTitle(t(.shareTitle))
             .navigationBarTitleDisplayMode(.large)
         }
         .preferredColorScheme(themeBackground.colorScheme)
@@ -174,7 +192,7 @@ struct ShareView: View {
                     withAnimation(.easeInOut(duration: 0.15)) { kind = k }
                     toast = nil
                 } label: {
-                    Text(Self.kindTitle(k))
+                    Text(kindTitle(k))
                         .font(.pretendard(on ? .bold : .semiBold, size: 14))
                         .foregroundColor(on ? tokens.mainText : tokens.subText)
                         .frame(maxWidth: .infinity)
@@ -198,13 +216,13 @@ struct ShareView: View {
         }
     }
 
-    static func kindTitle(_ k: SharePeriodKind) -> String {
+    private func kindTitle(_ k: SharePeriodKind) -> String {
         switch k {
-        case .run:     return "Run"
-        case .week:    return "Week"
-        case .month:   return "Month"
-        case .quarter: return "Quarter"
-        case .year:    return "Year"
+        case .run:     return t(.shareKindRun)
+        case .week:    return t(.shareKindWeek)
+        case .month:   return t(.shareKindMonth)
+        case .quarter: return t(.shareKindQuarter)
+        case .year:    return t(.shareKindYear)
         }
     }
 
@@ -212,7 +230,7 @@ struct ShareView: View {
 
     private var periodNavigator: some View {
         HStack {
-            navButton(systemName: "chevron.left", enabled: canGoBack, label: "Previous") { step(-1) }
+            navButton(systemName: "chevron.left", enabled: canGoBack, label: t(.sharePrevious)) { step(-1) }
             Spacer()
             VStack(spacing: 2) {
                 Text(navTitle)
@@ -225,7 +243,7 @@ struct ShareView: View {
             .lineLimit(1)
             .accessibilityElement(children: .combine)
             Spacer()
-            navButton(systemName: "chevron.right", enabled: canGoForward, label: "Next") { step(1) }
+            navButton(systemName: "chevron.right", enabled: canGoForward, label: t(.shareNext)) { step(1) }
         }
     }
 
@@ -266,16 +284,16 @@ struct ShareView: View {
 
     private var navTitle: String {
         if kind == .run {
-            guard let run = selectedRun else { return "No runs yet" }
-            return context.format(run.date, "EEE, MMM d")
+            guard let run = selectedRun else { return t(.shareNoRunsShort) }
+            return uiDate(run.date, "EEEMMMd")
         }
         let range = builder.interval(of: kind, offset: offset)
         let last = range.end.addingTimeInterval(-1)
         switch kind {
         case .week:
-            return context.format(range.start, "M/d") + " – " + context.format(last, "M/d")
+            return uiDate(range.start, "Md") + " – " + uiDate(last, "Md")
         case .month:
-            return context.format(range.start, "MMMM yyyy")
+            return uiDate(range.start, "yMMMM")
         case .quarter:
             let q = (Calendar.current.component(.month, from: range.start) - 1) / 3 + 1
             return "Q\(q) " + context.format(range.start, "yyyy")
@@ -290,22 +308,19 @@ struct ShareView: View {
             return context.distance(run.distanceKm, decimals: 2) + " " + distanceUnit.symbol
                 + " · " + ShareFormat.clock(minutes: run.durationMinutes)
         }
-        let unitWord: String
+        let ago = -offset
         switch kind {
-        case .week: unitWord = "week"
-        case .month: unitWord = "month"
-        case .quarter: unitWord = "quarter"
-        default: unitWord = "year"
-        }
-        switch offset {
-        case 0:  return "This \(unitWord)"
-        case -1: return "Last \(unitWord)"
-        default:
-            if kind == .quarter {
-                let range = builder.interval(of: kind, offset: offset)
-                return context.format(range.start, "MMM") + " — " + context.format(range.end.addingTimeInterval(-1), "MMM")
-            }
-            return "\(-offset) \(unitWord)s ago"
+        case .week:
+            return offset == 0 ? t(.shareThisWeek) : (offset == -1 ? t(.shareLastWeek) : String(format: t(.shareWeeksAgoFmt), ago))
+        case .month:
+            return offset == 0 ? t(.shareThisMonth) : (offset == -1 ? t(.shareLastMonth) : String(format: t(.shareMonthsAgoFmt), ago))
+        case .quarter:
+            if offset == 0 { return t(.shareThisQuarter) }
+            if offset == -1 { return t(.shareLastQuarter) }
+            let range = builder.interval(of: kind, offset: offset)
+            return uiDate(range.start, "MMM") + " — " + uiDate(range.end.addingTimeInterval(-1), "MMM")
+        case .year, .run:
+            return offset == 0 ? t(.shareThisYear) : (offset == -1 ? t(.shareLastYear) : String(format: t(.shareYearsAgoFmt), ago))
         }
     }
 
@@ -320,7 +335,7 @@ struct ShareView: View {
             ForEach(variantList) { v in
                 previewCard(v, data: data)
                     .tag(v)
-                    .accessibilityLabel("\(Self.kindTitle(kind)) layout \(ShareLayoutCatalog.title(kind, v))")
+                    .accessibilityLabel(kindTitle(kind) + " · " + String(format: t(.shareLayoutA11yFmt), ShareLayoutCatalog.title(kind, v)))
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
@@ -338,11 +353,33 @@ struct ShareView: View {
         .scaleEffect(Self.previewScale)
         .frame(width: Self.previewWidth, height: Self.previewHeight)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            if isLocked(v) {
+                HStack(spacing: 4) {
+                    Image(systemName: "lock.fill").font(.system(size: 10, weight: .bold))
+                    Text("PRO").font(.pretendard(.bold, size: 10))
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.black.opacity(0.6)))
+                .padding(8)
+            }
+        }
         .shadow(color: .black.opacity(0.22), radius: 14, y: 10)
         .allowsHitTesting(false)
     }
 
     private var pageDots: some View {
+        VStack(spacing: 6) {
+            dots
+            Text(isLocked(currentVariant) ? t(.shareProLayoutNote) : " ")
+                .font(.pretendard(.medium, size: 12))
+                .foregroundColor(tokens.subText)
+        }
+    }
+
+    private var dots: some View {
         let selected = variants[kind] ?? .a
         return HStack(spacing: 5) {
             ForEach(variantList) { v in
@@ -356,8 +393,8 @@ struct ShareView: View {
         }
         .frame(height: 20)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Layout \(ShareLayoutCatalog.title(kind, selected))")
-        .accessibilityValue("\((variantList.firstIndex(of: selected) ?? 0) + 1) of \(variantList.count)")
+        .accessibilityLabel(String(format: t(.shareLayoutA11yFmt), ShareLayoutCatalog.title(kind, selected)))
+        .accessibilityValue(String(format: t(.sharePositionFmt), (variantList.firstIndex(of: selected) ?? 0) + 1, variantList.count))
     }
 
     // MARK: Action bar (Text color + Save image)
@@ -365,23 +402,26 @@ struct ShareView: View {
     private func actionBar(_ data: ShareLayoutData) -> some View {
         HStack(alignment: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Text color")
+                Text(t(.shareTextColor))
                     .font(.pretendard(.semiBold, size: 12))
                     .foregroundColor(tokens.subText)
                 inkPicker
             }
+            let locked = isLocked(currentVariant)
             Button {
-                save(data)
+                if locked { unlock() } else { save(data) }
             } label: {
                 HStack(spacing: 8) {
                     if isSaving {
                         ProgressView().tint(.white)
                     } else {
-                        Image(systemName: "arrow.down.to.line")
+                        Image(systemName: locked ? "lock.fill" : "arrow.down.to.line")
                             .font(.system(size: 16, weight: .bold))
                     }
-                    Text("Save image")
+                    Text(locked ? t(.shareUnlockPro) : t(.shareSaveImage))
                         .font(.pretendard(.bold, size: 15))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .foregroundColor(.white)
                 .frame(width: 158, height: 46)
@@ -405,7 +445,7 @@ struct ShareView: View {
                             .fill(option == .white ? Color.white : Color(red: 11 / 255, green: 12 / 255, blue: 16 / 255))
                             .frame(width: 12, height: 12)
                             .overlay(Circle().stroke(Color.black.opacity(0.25), lineWidth: 1))
-                        Text(option == .white ? "White" : "Black")
+                        Text(option == .white ? t(.shareInkWhite) : t(.shareInkBlack))
                             .font(.pretendard(.semiBold, size: 14))
                     }
                     .foregroundColor(on ? accent : tokens.subText)
@@ -450,13 +490,22 @@ struct ShareView: View {
         }
     }
 
+    private func unlock() {
+        guard !isSaving else { return }
+        isSaving = true
+        Task { @MainActor in
+            await onUnlockPro()
+            isSaving = false
+        }
+    }
+
     private func toastView(_ result: ShareSaveResult) -> some View {
         let text: String
         let icon: String
         switch result {
-        case .saved:  text = "Saved to Photos"; icon = "checkmark"
-        case .denied: text = "Allow Photos access in Settings"; icon = "exclamationmark.triangle"
-        case .failed: text = "Couldn't save the image"; icon = "exclamationmark.triangle"
+        case .saved:  text = t(.shareSaved); icon = "checkmark"
+        case .denied: text = t(.shareDenied); icon = "exclamationmark.triangle"
+        case .failed: text = t(.shareFailed); icon = "exclamationmark.triangle"
         }
         return Button {
             withAnimation { toast = nil }
@@ -482,10 +531,10 @@ struct ShareView: View {
             Image(systemName: "figure.run")
                 .font(.system(size: 34, weight: .medium))
                 .foregroundColor(tokens.subText)
-            Text("No runs to share yet")
+            Text(t(.shareNoRunsTitle))
                 .font(.pretendard(.semiBold, size: 16))
                 .foregroundColor(tokens.mainText)
-            Text("Your runs from Apple Health will show up here.")
+            Text(t(.shareNoRunsBody))
                 .font(.pretendard(.regular, size: 13))
                 .foregroundColor(tokens.subText)
                 .multilineTextAlignment(.center)

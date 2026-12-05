@@ -245,6 +245,8 @@ struct ContentView: View {
                       themeAccent: themeAccent,
                       themeBackground: themeBackground,
                       tabBarHeight: 88,
+                      appLanguage: appLanguage,
+                      isPro: storeManager.isPro,
                       runRequest: shareRequest)
                 .opacity(selectedTab == 3 ? 1 : 0)
                 .allowsHitTesting(selectedTab == 3)

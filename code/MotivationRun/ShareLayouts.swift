@@ -22,6 +22,9 @@ enum ShareLayoutVariant: String, CaseIterable, Identifiable {
 }
 
 enum ShareLayoutCatalog {
+    /// 각 단위의 A 레이아웃은 무료, B–F는 Pro (흰/검 글자색은 모두 무료)
+    static func isPro(_ variant: ShareLayoutVariant) -> Bool { variant != .a }
+
     static func variants(for kind: SharePeriodKind) -> [ShareLayoutVariant] {
         switch kind {
         case .run, .quarter:       return [.a, .b, .c, .d, .e]
