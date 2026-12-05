@@ -1,10 +1,10 @@
 name: iOS build & test
 
+# push만 사용 — PR이 열린 브랜치도 push 실행 결과가 PR 체크로 표시되므로
+# pull_request 트리거를 함께 두면 같은 커밋을 두 번 빌드하게 된다.
 on:
   push:
-    branches: [main, "refactor/**", "feat/**"]
-  pull_request:
-    branches: [main]
+    branches: [main, "refactor/**", "feat/**", "fix/**"]
   workflow_dispatch:
 
 concurrency:
@@ -19,7 +19,7 @@ jobs:
       run:
         working-directory: code
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -67,7 +67,7 @@ jobs:
 
       - name: Upload logs and test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-ci-results
           path: |
@@ -79,7 +79,7 @@ jobs:
 
       - name: Upload share layout previews
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: share-layout-previews
           path: build/share-renders
