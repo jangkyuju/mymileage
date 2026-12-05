@@ -213,6 +213,22 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertEqual(ShareFormat.clock(minutes: tuesday.durationMinutes), "44:48")
     }
 
+    func testRunSummaryIncludesRunMissingFromList() {
+        // Log 탭에서 받은 러닝이 아직 목록에 없을 때: 그 러닝 거리도 월 목표에 들어가야 함
+        let b = builder(octoberRuns)
+        let fresh = RunSession(id: UUID(), hkWorkoutID: UUID(), date: date(2026, 10, 9, 6),
+                               distanceKm: 10, calories: 600, durationMinutes: 56)
+        XCTAssertEqual(b.runSummary(for: fresh).monthGoal.current, 16.8 + 10, accuracy: 0.001)
+
+        // 같은 Health 운동이면 (id가 달라도) 두 번 세지 않음
+        var copy = octoberRuns[1]
+        copy.id = UUID()
+        let withHK = octoberRuns.map { s -> RunSession in var s = s; s.hkWorkoutID = s.hkWorkoutID ?? UUID(); return s }
+        var logCopy = withHK[1]
+        logCopy.id = UUID()
+        XCTAssertEqual(builder(withHK).runSummary(for: logCopy).monthGoal.current, 11.4, accuracy: 0.001)
+    }
+
     func testMonthInProgressAndPreviousEmptyMonth() {
         let b = builder(octoberRuns)
         let oct = b.periodSummary(.month)

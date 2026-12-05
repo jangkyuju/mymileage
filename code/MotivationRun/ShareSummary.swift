@@ -206,7 +206,12 @@ struct ShareSummaryBuilder {
 
     func runSummary(for session: RunSession) -> RunShareSummary {
         let month = interval(of: .month, containing: session.date)
-        let upToRun = sessions.filter { $0.date >= month.start && $0.date <= session.date }
+        var upToRun = sessions.filter { $0.date >= month.start && $0.date <= session.date }
+        // 다른 화면에서 받은 러닝이 목록에 아직 없으면(동기화 직후 등) 그 러닝도 목표에 넣는다
+        let isKnown = sessions.contains {
+            $0.id == session.id || ($0.hkWorkoutID != nil && $0.hkWorkoutID == session.hkWorkoutID)
+        }
+        if !isKnown { upToRun.append(session) }
         let progress = ShareGoalProgress.make(type: goalType,
                                               target: goalTarget(month.start),
                                               totals: ShareTotals(upToRun),

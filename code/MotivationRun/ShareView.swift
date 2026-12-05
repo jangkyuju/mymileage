@@ -36,6 +36,13 @@ extension EnvironmentValues {
     }
 }
 
+/// 화면 아래 토스트 한 개
+struct ShareToastMessage: Equatable {
+    let id = UUID()
+    let text: String
+    let icon: String
+}
+
 /// 저장 결과 (토스트 문구 결정)
 enum ShareSaveResult: Equatable {
     case saved
@@ -55,7 +62,7 @@ struct ShareView: View {
     /// Pro 구매자: B–F 레이아웃 저장 가능
     var isPro: Bool = false
     /// 잠긴 레이아웃에서 "Pro로 잠금 해제"를 누르면 구매
-    var onUnlockPro: () async -> Void = { _ = await StoreManager.shared.purchasePro() }
+    var onUnlockPro: () async -> PurchaseOutcome = { await StoreManager.shared.purchasePro() }
     /// 러닝 상세의 공유 버튼으로 들어온 요청 — 바뀔 때마다 Run 탭에서 그 러닝을 연다.
     var runRequest: ShareRunRequest? = nil
     /// 렌더링된 1080×1920 투명 PNG를 저장한다. 기본: 사진 앱 (SharePhotoSaver)
@@ -68,7 +75,7 @@ struct ShareView: View {
     @State private var runIndex: Int = 0
     @State private var ink: ShareInk = .white
     @State private var isSaving = false
-    @State private var toast: ShareSaveResult? = nil
+    @State private var toast: ShareToastMessage? = nil
     /// 목록에서 못 찾은 러닝(다른 화면에서 받은 기록)은 그대로 보여준다
     @State private var requestedRun: RunSession? = nil
 
@@ -264,7 +271,16 @@ struct ShareView: View {
     private func step(_ delta: Int) {
         toast = nil
         if kind == .run {
-            requestedRun = nil
+            if let r = requestedRun {
+                // 목록에 없던 러닝: 날짜 기준으로 바로 앞(과거)·뒤(최근) 러닝으로 이동
+                let runs = runsNewestFirst
+                let target = delta < 0
+                    ? runs.firstIndex(where: { $0.date < r.date })
+                    : runs.lastIndex(where: { $0.date > r.date })
+                if let target { runIndex = target }
+                requestedRun = nil
+                return
+            }
             // 러닝은 최신순 목록이라 과거로 갈수록 index 증가
             runIndex = min(max(runIndex - delta, 0), max(runsNewestFirst.count - 1, 0))
         } else {
@@ -273,11 +289,16 @@ struct ShareView: View {
     }
 
     private var canGoForward: Bool {
-        kind == .run ? (runIndex > 0 && requestedRun == nil) : offset < 0
+        guard kind == .run else { return offset < 0 }
+        if let r = requestedRun { return sessions.contains { $0.date > r.date } }
+        return runIndex > 0
     }
 
     private var canGoBack: Bool {
-        if kind == .run { return requestedRun == nil && runIndex < runsNewestFirst.count - 1 }
+        if kind == .run {
+            if let r = requestedRun { return sessions.contains { $0.date < r.date } }
+            return runIndex < runsNewestFirst.count - 1
+        }
         guard let oldest = sessions.map(\.date).min() else { return false }
         return builder.interval(of: kind, offset: offset - 1).end > oldest
     }
@@ -483,30 +504,47 @@ struct ShareView: View {
                 result = .failed
             }
             isSaving = false
-            withAnimation(.easeOut(duration: 0.2)) { toast = result }
-            if result == .saved { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            if toast == result { withAnimation(.easeIn(duration: 0.2)) { toast = nil } }
+            switch result {
+            case .saved:
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                showToast(t(.shareSaved), icon: "checkmark")
+            case .denied: showToast(t(.shareDenied), icon: "exclamationmark.triangle")
+            case .failed: showToast(t(.shareFailed), icon: "exclamationmark.triangle")
+            }
         }
     }
 
+    /// Pro 구매 — 결과를 설정 화면과 같은 문구로 알린다 (취소는 조용히)
     private func unlock() {
         guard !isSaving else { return }
         isSaving = true
+        toast = nil
         Task { @MainActor in
-            await onUnlockPro()
+            let outcome = await onUnlockPro()
             isSaving = false
+            switch outcome {
+            case .success:     showToast(L(.proPurchased, appLanguage), icon: "checkmark")
+            case .pending:     showToast(L(.proPending, appLanguage), icon: "clock")
+            case .unavailable: showToast(L(.proLoadFailed, appLanguage), icon: "exclamationmark.triangle")
+            case .failed:      showToast(L(.proPurchaseFailed, appLanguage), icon: "exclamationmark.triangle")
+            case .cancelled:   break
+            }
         }
     }
 
-    private func toastView(_ result: ShareSaveResult) -> some View {
-        let text: String
-        let icon: String
-        switch result {
-        case .saved:  text = t(.shareSaved); icon = "checkmark"
-        case .denied: text = t(.shareDenied); icon = "exclamationmark.triangle"
-        case .failed: text = t(.shareFailed); icon = "exclamationmark.triangle"
+    /// 토스트마다 id를 줘서, 먼저 뜬 토스트의 타이머가 나중 토스트를 지우지 않게 한다.
+    private func showToast(_ text: String, icon: String) {
+        let message = ShareToastMessage(text: text, icon: icon)
+        withAnimation(.easeOut(duration: 0.2)) { toast = message }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if toast?.id == message.id { withAnimation(.easeIn(duration: 0.2)) { toast = nil } }
         }
+    }
+
+    private func toastView(_ message: ShareToastMessage) -> some View {
+        let text = message.text
+        let icon = message.icon
         return Button {
             withAnimation { toast = nil }
         } label: {
