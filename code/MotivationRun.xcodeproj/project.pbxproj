@@ -25,6 +25,7 @@
 		66B64C2C2F4360DF0046DB87 /* SharedDataManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66B64C272F434FC80046DB87 /* SharedDataManager.swift */; };
 		AABBCC0011223344556677A6 /* ShareLayouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A5 /* ShareLayouts.swift */; };
 		AABBCC0011223344556677A8 /* ShareLayoutsPeriods.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A7 /* ShareLayoutsPeriods.swift */; };
+		AABBCC0011223344556677AA /* ShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A9 /* ShareView.swift */; };
 		AABBCC0011223344556677A4 /* ShareOverlayKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A3 /* ShareOverlayKit.swift */; };
 		AABBCC0011223344556677A2 /* ShareSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A1 /* ShareSummary.swift */; };
 		AABBCC001122334455667702 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC001122334455667701 /* Models.swift */; };
@@ -112,6 +113,7 @@
 		66B64C272F434FC80046DB87 /* SharedDataManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedDataManager.swift; sourceTree = "<group>"; };
 		AABBCC0011223344556677A5 /* ShareLayouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLayouts.swift; sourceTree = "<group>"; };
 		AABBCC0011223344556677A7 /* ShareLayoutsPeriods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLayoutsPeriods.swift; sourceTree = "<group>"; };
+		AABBCC0011223344556677A9 /* ShareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareView.swift; sourceTree = "<group>"; };
 		AABBCC0011223344556677A3 /* ShareOverlayKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareOverlayKit.swift; sourceTree = "<group>"; };
 		AABBCC0011223344556677A1 /* ShareSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSummary.swift; sourceTree = "<group>"; };
 		AABBCC001122334455667701 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -203,6 +205,7 @@
 				AABBCC001122334455667701 /* Models.swift */,
 				AABBCC0011223344556677A1 /* ShareSummary.swift */,
 				AABBCC0011223344556677A3 /* ShareOverlayKit.swift */,
+				AABBCC0011223344556677A9 /* ShareView.swift */,
 				AABBCC0011223344556677A7 /* ShareLayoutsPeriods.swift */,
 				AABBCC0011223344556677A5 /* ShareLayouts.swift */,
 				AABBCC001122334455667704 /* HealthKitService.swift */,
@@ -464,6 +467,7 @@
 				AABBCC001122334455667702 /* Models.swift in Sources */,
 				AABBCC0011223344556677A2 /* ShareSummary.swift in Sources */,
 				AABBCC0011223344556677A4 /* ShareOverlayKit.swift in Sources */,
+				AABBCC0011223344556677AA /* ShareView.swift in Sources */,
 				AABBCC0011223344556677A8 /* ShareLayoutsPeriods.swift in Sources */,
 				AABBCC0011223344556677A6 /* ShareLayouts.swift in Sources */,
 				AABBCC001122334455667705 /* HealthKitService.swift in Sources */,
