@@ -284,6 +284,59 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertEqual(ShareSummaryBuilder.intensityLevel(km: 9.0, runs: 1, averageKm: 6.7), 3)
     }
 
+    // MARK: - 그리기 부품 (ShareOverlayKit)
+
+    func testNiceTicksMatchDesign() {
+        XCTAssertEqual(ShareReportChart.niceTicks(maxValue: 8.0), [0, 3, 6, 9])       // 주간
+        XCTAssertEqual(ShareReportChart.niceTicks(maxValue: 10.2), [0, 4, 8, 12])     // 월간
+        XCTAssertEqual(ShareReportChart.niceTicks(maxValue: 121.6), [0, 50, 100, 150]) // 연간
+        XCTAssertEqual(ShareReportChart.niceTicks(maxValue: 0), [0, 1, 2, 3])
+    }
+
+    func testOutlineGlyphShapeHasPath() {
+        let shape = OutlineGlyphShape(text: "13.4", fontName: PretendardWeight.extraBold.postScriptName,
+                                      fontSize: 100, kern: -6)
+        XCTAssertGreaterThan(shape.bounds.width, 50)
+        XCTAssertFalse(shape.path(in: .zero).isEmpty)
+    }
+
+    @MainActor
+    func testExportIsTransparent1080x1920PNG() throws {
+        let card = ShareCard {
+            VStack(alignment: .leading) {
+                ShareHero(value: "13.4", unit: "km", size: 59)
+                ShareGoalBar(fraction: 0.146)
+            }
+        }
+        for ink in ShareInk.allCases {
+            let data = try XCTUnwrap(ShareExporter.pngData(card, ink: ink))
+            let image = try XCTUnwrap(UIImage(data: data)?.cgImage)
+            XCTAssertEqual(image.width, 1080)
+            XCTAssertEqual(image.height, 1920)
+
+            let (corner, maxAlpha) = alphaStats(image)
+            XCTAssertEqual(corner, 0, "배경은 투명해야 함 (\(ink))")
+            XCTAssertGreaterThan(maxAlpha, 200, "글자·막대가 그려져야 함 (\(ink))")
+        }
+    }
+
+    /// (왼쪽 위 픽셀 alpha, 전체 최대 alpha)
+    private func alphaStats(_ cg: CGImage) -> (UInt8, UInt8) {
+        let w = cg.width, h = cg.height
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        pixels.withUnsafeMutableBytes { buf in
+            let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        var maxAlpha: UInt8 = 0
+        var i = 3
+        while i < pixels.count { if pixels[i] > maxAlpha { maxAlpha = pixels[i] }; i += 4 }
+        // CGContext는 아래 왼쪽이 원점이지만 버퍼 첫 줄은 이미지 위쪽 줄
+        return (pixels[3], maxAlpha)
+    }
+
     func testShortDurationFormat() {
         XCTAssertEqual(ShareFormat.shortDuration(minutes: 75.04), "1h15m")
         XCTAssertEqual(ShareFormat.shortDuration(minutes: 44.8), "45m")
