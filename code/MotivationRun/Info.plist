@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>MotivationRun saves your stat component images to Photos so you can share them.</string>
+	<string>MotivationRun saves your share images (transparent PNG) to Photos so you can post them.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>MyMileage reads your running workouts from Apple Health to calculate your monthly progress.</string>
 	<key>NSHealthUpdateUsageDescription</key>
@@ -12,6 +12,11 @@
 	<false/>
 	<key>UIAppFonts</key>
 	<array>
+		<string>DMSans-Variable.ttf</string>
+		<string>BarlowCondensed-SemiBold.ttf</string>
+		<string>BarlowCondensed-Bold.ttf</string>
+		<string>IBMPlexMono-Regular.ttf</string>
+		<string>IBMPlexMono-Medium.ttf</string>
 		<string>Pretendard-Light.otf</string>
 		<string>Pretendard-Regular.otf</string>
 		<string>Pretendard-Medium.otf</string>

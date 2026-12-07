@@ -13,6 +13,9 @@ class SharedDataManager {
     static let shared = SharedDataManager()
     private init() {}  // [FIX LOW-003] singleton 보호
 
+    /// Isolated storage for migration and persistence tests.
+    init(userDefaults: UserDefaults) { self.userDefaults = userDefaults }
+
     private let appGroupID = "group.com.jangkyuju.motivationrun"
 
     // [FIX HIGH-001] 매 접근마다 재생성 → lazy 한 번만 생성
@@ -40,10 +43,123 @@ class SharedDataManager {
 
     // MARK: - Goal (GoalType + Target)
 
-    func saveGoal(type: GoalType, target: Double) {
+    /// - Parameter unit: 거리 목표의 단위. nil이면 저장된 단위 (단위 변경 중에는 새 단위를 넘길 것)
+    func saveGoal(type: GoalType, target: Double, unit: DistanceUnit? = nil) {
+        // Capture the previous goal before overwriting it; first onboarding uses its chosen goal.
+        if userDefaults?.object(forKey: "goalTarget") == nil,
+           userDefaults?.data(forKey: goalHistoryKey) == nil {
+            saveGoalHistory([GoalHistoryEntry(month: Self.goalBaselineMonth, type: type,
+                value: Self.normalizedGoal(target, type: type, unit: unit ?? getDistanceUnit()))])
+        } else {
+            _ = getGoalHistory()
+        }
         userDefaults?.set(type.rawValue, forKey: "goalType")
         userDefaults?.set(target, forKey: "goalTarget")
         // [FIX MEDIUM-001] synchronize() 제거
+        recordGoal(type: type, target: target, unit: unit ?? getDistanceUnit())
+    }
+
+    // MARK: - Goal history (월별 목표 기록 — 공유 카드의 지난달 달성 판정용)
+
+    private let goalHistoryKey = "goalHistory"
+
+    static let goalBaselineMonth = "0000-00"
+
+    /// Accept both existing share arrays and the uncommitted dashboard object format.
+    static func migratedGoalHistory(_ data: Data?, fallback: GoalHistoryEntry) -> [GoalHistoryEntry] {
+        var entries: [GoalHistoryEntry]
+        if let data, let array = try? JSONDecoder().decode([GoalHistoryEntry].self, from: data) {
+            entries = array
+        } else if let data, let legacy = try? JSONDecoder().decode(GoalHistory.self, from: data) {
+            entries = legacy.months.map { key, goal in
+                GoalHistoryEntry(month: key, type: goal.type,
+                    value: normalizedGoal(goal.target, type: goal.type, unit: goal.unit))
+            }
+            entries.append(GoalHistoryEntry(month: goalBaselineMonth, type: legacy.baseline.type,
+                value: normalizedGoal(legacy.baseline.target, type: legacy.baseline.type, unit: legacy.baseline.unit)))
+        } else {
+            entries = []
+        }
+        if !entries.contains(where: { $0.month == goalBaselineMonth }) {
+            entries.append(GoalHistoryEntry(month: goalBaselineMonth, type: fallback.type, value: fallback.value))
+        }
+        return entries.sorted { $0.month < $1.month }
+    }
+
+    private func saveGoalHistory(_ entries: [GoalHistoryEntry]) {
+        if let data = try? JSONEncoder().encode(entries) { userDefaults?.set(data, forKey: goalHistoryKey) }
+    }
+
+    func getGoalHistory() -> [GoalHistoryEntry] {
+        let entries = Self.migratedGoalHistory(userDefaults?.data(forKey: goalHistoryKey),
+            fallback: GoalHistoryEntry(month: Self.goalBaselineMonth, type: getGoalType(),
+                value: Self.normalizedGoal(getGoalTarget(), type: getGoalType(), unit: getDistanceUnit())))
+        saveGoalHistory(entries)
+        return entries
+    }
+
+    /// Historical goal kind and target travel together, including changes of goal metric.
+    static func resolvedGoal(for date: Date, history: [GoalHistoryEntry],
+                             currentType: GoalType, currentTarget: Double, unit: DistanceUnit,
+                             calendar: Calendar = .current) -> (type: GoalType, target: Double) {
+        let key = monthKey(date, calendar: calendar)
+        guard let match = history.filter({ $0.month <= key }).max(by: { $0.month < $1.month }) else {
+            return (currentType, currentTarget)
+        }
+        return (match.type, match.type == .distance ? match.value * unit.conversionFromKm : match.value)
+    }
+
+    func goal(forYear year: Int, month: Int, displayUnit: DistanceUnit, now: Date = Date()) -> (type: GoalType, target: Double) {
+        let date = Calendar.current.date(from: DateComponents(year: year, month: month, day: 1))!
+        if Self.monthKey(date) >= Self.monthKey(now) { return (getGoalType(), getGoalTarget()) }
+        return Self.resolvedGoal(for: date, history: getGoalHistory(), currentType: getGoalType(),
+                                currentTarget: getGoalTarget(), unit: displayUnit)
+    }
+
+    /// 그 달의 목표를 기록한다. 같은 달에 다시 바꾸면 마지막 값으로 덮어쓴다 (대시보드와 같은 기준).
+    func recordGoal(type: GoalType, target: Double, unit: DistanceUnit, month: Date = Date()) {
+        guard target > 0 else { return }
+        let key = Self.monthKey(month)
+        var list = getGoalHistory().filter { $0.month != key }
+        list.append(GoalHistoryEntry(month: key, type: type,
+                                     value: Self.normalizedGoal(target, type: type, unit: unit)))
+        list.sort { $0.month < $1.month }
+        if let data = try? JSONEncoder().encode(list) {
+            userDefaults?.set(data, forKey: goalHistoryKey)
+        }
+    }
+
+    /// 앱을 연 달마다 현재 목표를 한 번 남긴다 (목표를 바꾸지 않은 달도 기록되도록).
+    func ensureGoalRecordedForCurrentMonth(now: Date = Date()) {
+        let key = Self.monthKey(now)
+        guard !getGoalHistory().contains(where: { $0.month == key }) else { return }
+        recordGoal(type: getGoalType(), target: getGoalTarget(), unit: getDistanceUnit(), month: now)
+    }
+
+    static func monthKey(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month], from: date)
+        return String(format: "%04d-%02d", c.year ?? 0, c.month ?? 0)
+    }
+
+    /// 거리 목표는 km로 바꿔 저장 — 나중에 단위를 바꿔도 비교할 수 있게
+    static func normalizedGoal(_ target: Double, type: GoalType, unit: DistanceUnit) -> Double {
+        type == .distance ? target / unit.conversionFromKm : target
+    }
+
+    /// 해당 달의 목표 (현재 표시 단위). 그 달까지의 가장 최근 기록을 쓰고,
+    /// 기록이 없거나 목표 종류가 다르면 현재 목표를 쓴다.
+    static func goalTarget(for monthStart: Date,
+                           history: [GoalHistoryEntry],
+                           currentType: GoalType,
+                           currentTarget: Double,
+                           unit: DistanceUnit,
+                           calendar: Calendar = .current) -> Double {
+        let key = monthKey(monthStart, calendar: calendar)
+        let match = history
+            .filter { $0.type == currentType && $0.month <= key }
+            .max { $0.month < $1.month }
+        guard let match else { return currentTarget }
+        return currentType == .distance ? match.value * unit.conversionFromKm : match.value
     }
 
     func getGoalType() -> GoalType {
@@ -314,15 +430,20 @@ class SharedDataManager {
     }
 
     // MARK: - 전체 초기화
-
-    func resetAll() {
-        let keys = ["monthlyStats", "goalType", "goalTarget", "runFrequency",
-                    "themeAccent", "themeBackground", "distanceUnit",
+    //
+    // 반드시 유지: "isPro"를 포함하지 않는다. 데이터 초기화가 유료 구매 상태를
+    // 해제하면 안 되며, Pro 해제는 '구매 복원' 경로에서만 수행한다.
+    // "onboardingCompleted"/"celebratedMonth_*"/"hkAuthRequested"는
+    // UserDefaults.standard 영역이라 여기서 다루지 않는다.
+    static let resettableKeys: Set<String> = ["monthlyStats", "goalType", "goalTarget",
+                    "runFrequency", "themeAccent", "themeBackground", "distanceUnit",
                     "notificationSettings", "hasWidgetBgImage",
                     "widgetBgIsDark", "widgetDesign", "workoutSourcePreference",
                     "galleryImageIDs", "activeGalleryID",
-                    "appLanguage", "journalEntries"]
-        keys.forEach { userDefaults?.removeObject(forKey: $0) }
+                    "appLanguage", "journalEntries", "goalHistory"]
+
+    func resetAll() {
+        Self.resettableKeys.forEach { userDefaults?.removeObject(forKey: $0) }
         if let url = widgetBgImageURL { try? FileManager.default.removeItem(at: url) }
         if let dir = galleryDirectoryURL { try? FileManager.default.removeItem(at: dir) }
         UserDefaults.standard.removeObject(forKey: "hkAuthRequested")

@@ -1,0 +1,87 @@
+name: iOS build & test
+
+# push만 사용 — PR이 열린 브랜치도 push 실행 결과가 PR 체크로 표시되므로
+# pull_request 트리거를 함께 두면 같은 커밋을 두 번 빌드하게 된다.
+on:
+  push:
+    branches: [main, "refactor/**", "feat/**", "fix/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: code
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; ios=[(r,x) for r,v in d.items() if "iOS" in r for x in v if x["name"].startswith("iPhone")]; ios.sort(key=lambda t: t[0]); print(ios[-1][1]["udid"])')
+          echo "Using simulator $UDID"
+          xcrun simctl list devices | grep "$UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Build app + widget (simulator, no signing)
+        run: |
+          status=0
+          xcodebuild build-for-testing \
+            -project MotivationRun.xcodeproj \
+            -scheme MotivationRun \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath ../build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > ../build-log.txt 2>&1 || status=$?
+          grep -E "error:|\*\* BUILD" ../build-log.txt || true
+          if [ "$status" -ne 0 ]; then echo "--- last 80 lines ---"; tail -80 ../build-log.txt; fi
+          exit $status
+
+      - name: Run unit tests
+        run: |
+          status=0
+          # 공유 레이아웃 미리보기 PNG 저장 위치 (TEST_RUNNER_ 접두어 → 테스트 프로세스에 SHARE_RENDER_DIR로 전달)
+          export TEST_RUNNER_SHARE_RENDER_DIR="$GITHUB_WORKSPACE/build/share-renders"
+          xcodebuild test-without-building \
+            -project MotivationRun.xcodeproj \
+            -scheme MotivationRun \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath ../build/DerivedData \
+            -only-testing:MotivationRunTests \
+            -resultBundlePath ../build/TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            > ../test-log.txt 2>&1 || status=$?
+          grep -i -E "Test case '.*' (passed|failed)|error:|\*\* TEST" ../test-log.txt || true
+          if [ "$status" -ne 0 ]; then echo "--- last 80 lines ---"; tail -80 ../test-log.txt; fi
+          exit $status
+
+      - name: Upload logs and test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-ci-results
+          path: |
+            build-log.txt
+            test-log.txt
+            build/TestResults.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload share layout previews
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: share-layout-previews
+          path: build/share-renders
+          if-no-files-found: ignore
+          retention-days: 14

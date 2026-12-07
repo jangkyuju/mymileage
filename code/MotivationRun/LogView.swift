@@ -20,87 +20,188 @@ struct LogView: View {
     let themeBackground: ThemeBackground
     let distanceUnit: DistanceUnit
     let appLanguage: AppLanguage
-    var tabBarHeight: CGFloat = 88
+    var tabBarHeight: CGFloat = 0
 
     @State private var monthGroups: [MonthGroup] = []
     @State private var isLoading = false
+    /// "yyyy-MM" of the month on screen; nil = current month
+    @State private var monthKey: String? = nil
 
     private func t(_ key: LK) -> String { L(key, appLanguage) }
     private var cAccent: Color  { themeBackground.isDark ? themeAccent.colorDark : themeAccent.color }
     private var cBg:     Color  { themeBackground.appBg }
     private var cCard:   Color  { themeBackground.cardBg }
-    private var cGray:   Color  { themeBackground.grayBg }
     private var cText:   Color  { themeBackground.mainText }
     private var cSub:    Color  { themeBackground.subText }
 
+    private static func key(for date: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month], from: date)
+        return String(format: "%04d-%02d", c.year ?? 0, c.month ?? 0)
+    }
+    private var currentKey: String { monthKey ?? Self.key(for: Date()) }
+    private var oldestKey: String { monthGroups.last?.id ?? Self.key(for: Date()) }
+    private var sessions: [RunSession] { monthGroups.first { $0.id == currentKey }?.sessions ?? [] }
+
+    private func monthDate(_ key: String) -> Date {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        return Calendar.current.date(from: DateComponents(year: parts.first, month: parts.last, day: 1)) ?? Date()
+    }
+    private func shift(_ delta: Int) {
+        guard let d = Calendar.current.date(byAdding: .month, value: delta, to: monthDate(currentKey)) else { return }
+        monthKey = Self.key(for: d)
+    }
+    private var monthTitle: String {
+        let f = DateFormatter(); f.locale = appLanguage.locale; f.dateFormat = t(.monthYearDateFormat)
+        return f.string(from: monthDate(currentKey))
+    }
+
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 cBg.ignoresSafeArea()
-
-                if isLoading {
-                    ProgressView()
-                        .tint(cAccent)
-                } else if monthGroups.isEmpty {
-                    Text(t(.noRunsMsg))
-                        .font(.system(size: 15))
-                        .foregroundColor(cSub)
-                } else {
-                    ScrollView(showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(monthGroups) { group in
-                                Text(group.yearMonth)
-                                    .font(.pretendard(.semiBold, size: 12))
-                                    .foregroundColor(cSub)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 16)
-                                    .padding(.top, 20)
-                                    .padding(.bottom, 8)
-
-                                ForEach(Array(group.sessions.enumerated()), id: \.element.id) { index, session in
-                                    NavigationLink {
-                                        RunSessionDetailView(
-                                            session: session,
-                                            runNumber: group.sessions.count - index,
-                                            distanceUnit: distanceUnit,
-                                            appLanguage: appLanguage,
-                                            themeAccent: themeAccent,
-                                            themeBackground: themeBackground
-                                        )
-                                    } label: {
-                                        RunSessionCard(
-                                            session: session,
-                                            runNumber: group.sessions.count - index,
-                                            distanceUnit: distanceUnit,
-                                            language: appLanguage,
-                                            themeBackground: themeBackground,
-                                            cAccent: cAccent,
-                                            cCard: cCard,
-                                            cText: cText,
-                                            cSub: cSub
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                    .padding(.horizontal, 16)
-                                    .padding(.bottom, 8)
-                                }
-                            }
-
-                            Color.clear.frame(height: tabBarHeight + 8)
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        QuietPageHeader(title: t(.quietLogTitle), subtitle: t(.quietLogSubtitle))
+                            .padding(.bottom, 14.7)
+                        monthLine
+                        monthOverview
+                            .padding(.top, 13)
+                        HStack {
+                            Text(t(.quietRunningLog)).font(AppFont.face(.semiBold, size: 15)).tracking(-0.3).foregroundStyle(cText)
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            Text(t(.quietNewestFirst)).font(AppFont.caption()).foregroundStyle(cSub)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 4)
+                        .padding(.top, 22)
+                        .padding(.bottom, 13)
+                        if isLoading && monthGroups.isEmpty {
+                            ProgressView().tint(cAccent).frame(maxWidth: .infinity).padding(.vertical, 30)
+                        } else if sessions.isEmpty {
+                            Text(t(.noRunsMsg))
+                                .font(AppFont.callout())
+                                .foregroundStyle(cSub)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 22)
+                                .padding(.horizontal, 16)
+                                .background(cCard, in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
+                        } else {
+                            runList
+                            Text(footer)
+                                .font(AppFont.caption())
+                                .foregroundStyle(cSub)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 15)
+                        }
+                        Color.clear.frame(height: tabBarHeight + 8)
                     }
                     .frame(maxWidth: .infinity)
-                    .background(cBg)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
                 }
+                .background(cBg)
             }
             .navigationTitle("Log")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .preferredColorScheme(themeBackground.colorScheme)
             .onAppear { fetchSessions() }
+            .onChange(of: appLanguage) { fetchSessions() }
         }
-        .navigationViewStyle(.stack)
+    }
+
+    private var monthLine: some View {
+        HStack {
+            Text(monthTitle)
+                .font(AppFont.scaled(.semiBold, size: 18, relativeTo: .headline))
+                .tracking(-1.1)
+                .foregroundStyle(cText)
+            Spacer(minLength: 8)
+            HStack(spacing: 2) {
+                Button { shift(-1) } label: {
+                    LucideIcon("chevron-left", size: 16).frame(width: 16, height: 44).contentShape(Rectangle())
+                }
+                .disabled(currentKey <= oldestKey)
+                .opacity(currentKey <= oldestKey ? 0.35 : 1)
+                .accessibilityLabel(t(.sharePrevious))
+                Button { shift(1) } label: {
+                    LucideIcon("chevron-right", size: 16).frame(width: 16, height: 44).contentShape(Rectangle())
+                }
+                .disabled(currentKey >= Self.key(for: Date()))
+                .opacity(currentKey >= Self.key(for: Date()) ? 0.35 : 1)
+                .accessibilityLabel(t(.shareNext))
+            }
+            .foregroundStyle(cText)
+            .buttonStyle(.plain)
+        }
+        .frame(height: 30)
+    }
+
+    private var runList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
+                NavigationLink {
+                    RunSessionDetailView(
+                        session: session,
+                        runNumber: sessions.count - index,
+                        distanceUnit: distanceUnit,
+                        appLanguage: appLanguage,
+                        themeAccent: themeAccent,
+                        themeBackground: themeBackground
+                    )
+                } label: {
+                    RunSessionCard(
+                        session: session,
+                        runNumber: sessions.count - index,
+                        distanceUnit: distanceUnit,
+                        language: appLanguage,
+                        themeBackground: themeBackground,
+                        cAccent: cAccent, cCard: cCard, cText: cText, cSub: cSub,
+                        grouped: true
+                    )
+                }
+                .buttonStyle(.plain)
+                if index < sessions.count - 1 {
+                    Rectangle().fill(themeBackground.lineColor).frame(height: 1)
+                }
+            }
+        }
+        .padding(.horizontal, 15)
+        .background(cCard, in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
+    }
+
+    private var footer: String {
+        let minutes = Int(sessions.reduce(0) { $0 + $1.durationMinutes })
+        let time = minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
+        return String(format: t(.quietLogFooterFmt), sessions.count, time, monthTitle)
+    }
+
+    private var monthOverview: some View {
+        let distance = sessions.reduce(0) { $0 + $1.distanceKm } * distanceUnit.conversionFromKm
+        return HStack(alignment: .bottom, spacing: 8) {
+            VStack(alignment: .leading, spacing: 9) {
+                EyebrowLabel(text: t(.quietMonthlyDistance), color: cSub)
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(String(format: "%.1f", distance)).font(AppFont.number(size: 68)).fixedSize(horizontal: false, vertical: true).tracking(-1.6)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Text(distanceUnit.symbol).font(AppFont.scaled(.medium, size: 15, relativeTo: .callout)).foregroundStyle(cSub)
+                }
+                .foregroundStyle(cText)
+                .frame(height: 64, alignment: .bottomLeading)
+                // Barlow의 줄 높이가 64pt 틀보다 커서 위로 넘친다 — 목업 글자 위치에 맞춰 내린다
+                .offset(y: 9.4)
+            }
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text("\(sessions.count)").font(AppFont.scaled(.medium, size: 24, relativeTo: .title)).foregroundStyle(cText)
+                Text(t(.quietActivitiesNoun)).font(AppFont.callout()).foregroundStyle(cSub)
+                    .multilineTextAlignment(.trailing)
+            }
+            .padding(.bottom, 4)
+        }
+        .padding(.vertical, 18)
+        .padding(.horizontal, 20)
+        .background(ThemeTokens(background: themeBackground, accent: themeAccent).accentSurface,
+                    in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
     }
 
     private func fetchSessions() {
@@ -113,29 +214,17 @@ struct LogView: View {
     }
 
     private func groupByMonth(sessions: [RunSession]) -> [MonthGroup] {
-        let cal = Calendar.current
         let fmt: DateFormatter = {
             let f = DateFormatter()
             f.locale = appLanguage.locale
             f.dateFormat = t(.monthYearDateFormat)
             return f
         }()
-
         var dict: [String: [RunSession]] = [:]
-        for session in sessions {
-            let comps = cal.dateComponents([.year, .month], from: session.date)
-            let key = String(format: "%04d-%02d", comps.year ?? 0, comps.month ?? 0)
-            dict[key, default: []].append(session)
-        }
-
+        for session in sessions { dict[Self.key(for: session.date), default: []].append(session) }
         return dict.keys.sorted(by: >).map { key in
             let groupSessions = (dict[key] ?? []).sorted { $0.date > $1.date }
-            let displayDate = groupSessions.first?.date ?? Date()
-            return MonthGroup(
-                id: key,
-                yearMonth: fmt.string(from: displayDate),
-                sessions: groupSessions
-            )
+            return MonthGroup(id: key, yearMonth: fmt.string(from: groupSessions.first?.date ?? Date()), sessions: groupSessions)
         }
     }
 }
@@ -170,126 +259,69 @@ struct RunSessionCard: View {
 
     private var paceStr: String {
         guard distance > 0 else { return "-" }
-        let pacePerUnit = session.durationMinutes / distance
-        let totalSec = Int(pacePerUnit * 60)
-        let m = totalSec / 60
-        let s = totalSec % 60
-        return "\(m)'\(String(format: "%02d", s))\""
+        let totalSec = Int(session.durationMinutes / distance * 60)
+        return "\(totalSec / 60)′\(String(format: "%02d", totalSec % 60))″"
     }
 
-    private var dayStr: String {
+    private var dateTimeStr: String {
         let f = DateFormatter()
         f.locale = language.locale
-        f.dateFormat = "d"
-        return f.string(from: session.date)
+        f.setLocalizedDateFormatFromTemplate("EEEMMMd")
+        let day = f.string(from: session.date)
+        f.setLocalizedDateFormatFromTemplate("jmm")
+        return "\(day) · \(f.string(from: session.date))"
     }
 
-    private var weekdayMonthStr: String {
-        let f = DateFormatter()
-        f.locale = language.locale
-        f.dateFormat = "EEE, MMM"
-        return f.string(from: session.date)
-    }
+    var grouped: Bool = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            // ─── Row 1: badge · day · weekday+month · distance ───
-            HStack(alignment: .center, spacing: 10) {
-                // Number badge
-                ZStack {
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(cAccent.opacity(themeBackground.isDark ? 0.2 : 0.12))
-                        .frame(width: 32, height: 32)
-                    Text("#\(runNumber)")
-                        .font(.pretendard(.bold, size: 10))
-                        .foregroundColor(cAccent)
-                }
-
-                // Day + weekday/month
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(dayStr)
-                        .font(.pretendard(.bold, size: 18))
-                        .foregroundColor(cText)
-                        .lineLimit(1)
-                    Text(weekdayMonthStr)
-                        .font(.pretendard(.medium, size: 10))
-                        .foregroundColor(cSub)
-                        .lineLimit(1)
-                }
-
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(dateTimeStr)
                 Spacer()
-
-                // Distance (right-aligned, prominent)
-                HStack(alignment: .lastTextBaseline, spacing: 3) {
-                    Text(distanceStr)
-                        .font(.pretendard(.bold, size: 22))
-                        .foregroundColor(cText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text(distanceUnit.symbol)
-                        .font(.pretendard(.semiBold, size: 11))
-                        .foregroundColor(cSub)
+                Text(String(format: L(.quietRunFmt, language), runNumber))
+            }
+            .font(AppFont.caption())
+            .foregroundStyle(cSub)
+            .padding(.bottom, 9.7)
+            HStack(alignment: .center, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(String(format: "%.2f", distance))
+                        .font(AppFont.number(size: 36, relativeTo: .title))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .tracking(-0.5)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Text(distanceUnit.symbol).font(AppFont.callout()).foregroundStyle(cSub)
                 }
+                Spacer()
+                LucideIcon("chevron-right", size: 16).foregroundStyle(cSub)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
-            .padding(.bottom, 10)
-
-            // Divider
-            Rectangle()
-                .fill(themeBackground.lineColor)
-                .frame(height: 1)
-                .padding(.horizontal, 14)
-
-            // ─── Row 2: pace · time · calories ───
-            HStack(spacing: 0) {
-                bottomStat(value: paceStr,     unit: "/\(distanceUnit.symbol)", label: L(.dashboardAvgPace, language))
-                statDivider
-                bottomStat(value: durationStr, unit: "",                         label: L(.columnTime, language))
-                statDivider
-                bottomStat(value: caloriesStr, unit: "kcal",                     label: L(.dashboardTotalCalories, language))
+            .foregroundStyle(cText)
+            .frame(height: 36, alignment: .center)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { metadata }
+                VStack(alignment: .leading, spacing: 5) { metadata }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(cCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(
-                            themeBackground.isDark ? Color.white.opacity(0.05) : Color(hex: "#0D1220").opacity(0.04),
-                            lineWidth: 1
-                        )
-                )
-        )
-    }
-
-    private var statDivider: some View {
-        Rectangle()
-            .fill(themeBackground.lineColor)
-            .frame(width: 1, height: 22)
-            .padding(.horizontal, 10)
-    }
-
-    private func bottomStat(value: String, unit: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .lastTextBaseline, spacing: 2) {
-                Text(value)
-                    .font(.pretendard(.semiBold, size: 14))
-                    .foregroundColor(cText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                if !unit.isEmpty {
-                    Text(unit)
-                        .font(.pretendard(.medium, size: 10))
-                        .foregroundColor(cSub)
-                }
-            }
-            Text(label)
-                .font(.pretendard(.medium, size: 10))
-                .foregroundColor(cSub)
+            .font(AppFont.callout())
+            .foregroundStyle(cSub)
+            .padding(.top, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 15)
+        .padding(.bottom, 16.3)
+        .padding(.horizontal, grouped ? 0 : 15)
+        .background(grouped ? Color.clear : cCard, in: RoundedRectangle(cornerRadius: grouped ? 0 : QuietStyle.cardRadius))
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var metadata: some View {
+        HStack(spacing: 5) {
+            LucideIcon("clock-3", size: 14)
+            Text(durationStr)
+        }
+        Text("\(paceStr) /\(distanceUnit.symbol)")
+        if let hr = session.avgHeartRateBpm, hr > 0 {
+            Text("\(Int(hr.rounded())) bpm")
+        }
     }
 }
