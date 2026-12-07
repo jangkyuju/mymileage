@@ -688,8 +688,8 @@ struct ContentView: View {
         let totalDays = daysInSelectedMonth
         let todayDay: Int? = isCurrentMonth ? Calendar.current.component(.day, from: Date()) : nil
         let selectedDay = selectedChartDay?.day
-        // y축 숫자 없이 가는 가로선만 — 플롯이 카드 폭을 다 쓴다
-        let left: CGFloat = 4
+        // 왼쪽에 y축 눈금 숫자, 오른쪽으로 가는 가로선
+        let left: CGFloat = 30
         let right: CGFloat = 6
         let base: CGFloat = 125
         let plotH: CGFloat = 111
@@ -795,6 +795,17 @@ struct ContentView: View {
                         .frame(width: plotW, height: base)
                         .offset(x: left)
 
+                        ForEach(ticks.indices, id: \.self) { i in
+                            Text(chartAxisLabel(ticks[i], top: top))
+                                .font(AppFont.mono(size: 9.5))
+                                .foregroundColor(cSub)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .frame(width: left - 6, alignment: .trailing)
+                                .position(x: (left - 6) / 2, y: y(ticks[i]))
+                                .accessibilityHidden(true)
+                        }
+
                         ForEach([1, 10, 20, totalDays], id: \.self) { d in
                             Text("\(d)")
                                 .font(AppFont.face(.regular, size: 12))
@@ -824,6 +835,16 @@ struct ContentView: View {
             .padding(.bottom, 13)
             .background(cCard)
             .cornerRadius(QuietStyle.cardRadius)
+        }
+    }
+
+    /// y축 눈금 — 거리는 숫자, 시간은 분(2시간 넘으면 시간), 칼로리는 1,000 넘으면 k
+    private func chartAxisLabel(_ v: Double, top: Double) -> String {
+        func trim(_ x: Double) -> String { x.rounded() == x ? String(format: "%.0f", x) : String(format: "%.1f", x) }
+        switch chartMetric {
+        case .distance: return trim(v)
+        case .duration: return top >= 120 ? trim(v / 60) + "h" : trim(v) + "m"
+        case .calories: return top >= 1000 ? trim(v / 1000) + "k" : trim(v)
         }
     }
 
@@ -1968,9 +1989,11 @@ struct SettingsTabView: View {
                             NavigationLink {
                                 WidgetDesignPickerView(
                                     selectedDesign: $selectedWidgetDesign,
-                                    accent: accentColor,
+                                    accent: accent,
                                     bg: background,
+                                    distanceUnit: distanceUnit,
                                     language: language,
+                                    isPro: storeManager.isPro,
                                     onChanged: saveAll
                                 )
                             } label: {
@@ -2143,193 +2166,115 @@ struct SettingsTabView: View {
     }
 }
 
-// MARK: - 위젯 디자인 선택 뷰
+// MARK: - 위젯 디자인 선택 뷰 (실제 위젯 뷰로 미리보기)
 
 struct WidgetDesignPickerView: View {
     @Binding var selectedDesign: WidgetDesign
-    let accent: Color
+    let accent: ThemeAccent
     let bg: ThemeBackground
+    let distanceUnit: DistanceUnit
     let language: AppLanguage
+    let isPro: Bool
     var onChanged: () -> Void
 
+    @State private var smallDesign: SmallWidgetDesign = SharedDataManager.shared.getSmallWidgetDesign()
+
+    private var data: QuietWidgetData {
+        let mgr = SharedDataManager.shared
+        return QuietWidgetData(stats: mgr.getMonthlyStats(), date: Date(), distanceUnit: distanceUnit,
+                               language: language, runFrequency: mgr.getRunFrequency())
+    }
+    private var palette: QuietWidgetPalette { QuietWidgetPalette(background: bg, accent: accent) }
+
     var body: some View {
+        let d = data, p = palette
         Form {
-            // 선택된 디자인 프리뷰
             Section {
-                WidgetDesignPreview(design: selectedDesign, accent: accent, bg: bg)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 150)
-                    .cornerRadius(16)
-                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-            } header: {
-                Text("Preview")
+                VStack(alignment: .leading, spacing: 12) {
+                    QuietWidgetPreview(size: .medium, palette: p, scale: 0.84) {
+                        QuietMediumWidget(design: selectedDesign.effective(isPro: isPro), d: d, p: p)
+                    }
+                    QuietWidgetPreview(size: .small, palette: p, scale: 0.84) {
+                        QuietSmallWidget(design: smallDesign.effective(isPro: isPro), d: d, p: p)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .listRowBackground(bg.appBg)
             }
 
-            // 디자인 목록
             Section {
                 ForEach(WidgetDesign.allCases, id: \.self) { design in
-                    Button {
+                    row(label: design.localizedLabel(lang: language),
+                        selected: selectedDesign == design,
+                        locked: design.requiresPro && !isPro) {
                         selectedDesign = design
                         SharedDataManager.shared.saveWidgetDesign(design)
                         onChanged()
-                    } label: {
-                        HStack(spacing: 14) {
-                            WidgetDesignPreview(design: design, accent: accent, bg: bg)
-                                .frame(width: 80, height: 38)
-                                .cornerRadius(8)
-
-                            Text(design.localizedLabel(lang: language))
-                                .foregroundColor(.primary)
-
-                            Spacer()
-
-                            if selectedDesign == design {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(accent)
-                            }
+                    } preview: {
+                        QuietWidgetPreview(size: .medium, palette: p, scale: 0.3) {
+                            QuietMediumWidget(design: design, d: d, p: p)
                         }
-                        .padding(.vertical, 4)
                     }
                 }
+            } header: {
+                Text(L(.widgetSizeMedium, language))
+            }
+
+            Section {
+                ForEach(SmallWidgetDesign.allCases, id: \.self) { design in
+                    row(label: design.localizedLabel(lang: language),
+                        selected: smallDesign == design,
+                        locked: design.requiresPro && !isPro) {
+                        smallDesign = design
+                        SharedDataManager.shared.saveSmallWidgetDesign(design)
+                        onChanged()
+                    } preview: {
+                        QuietWidgetPreview(size: .small, palette: p, scale: 0.3) {
+                            QuietSmallWidget(design: design, d: d, p: p)
+                        }
+                        .frame(width: 364 * 0.3, alignment: .leading)
+                    }
+                }
+            } header: {
+                Text(L(.widgetSizeSmall, language))
+            } footer: {
+                Text(L(.widgetLargeFooter, language))
             }
         }
         .navigationTitle(L(.widgetDesignSection, language))
         .navigationBarTitleDisplayMode(.inline)
     }
-}
 
-// MARK: - 위젯 디자인 미니 프리뷰
-
-struct WidgetDesignPreview: View {
-    let design: WidgetDesign
-    let accent: Color
-    let bg: ThemeBackground
-
-    // 기준 크기 140×66 에서의 스케일 계산
-    private let refW: CGFloat = 140
-    private let refH: CGFloat = 66
-
-    var body: some View {
-        GeometryReader { geo in
-            let s = min(geo.size.width / refW, geo.size.height / refH)
-            ZStack {
-                bg.cardBg
-                previewContent(scale: s)
+    private func row<P: View>(label: String, selected: Bool, locked: Bool,
+                              action: @escaping () -> Void, @ViewBuilder preview: () -> P) -> some View {
+        Button {
+            guard !locked else { return }
+            action()
+        } label: {
+            HStack(spacing: 14) {
+                preview()
+                    .opacity(locked ? 0.5 : 1)
+                Text(label)
+                    .foregroundColor(locked ? .secondary : .primary)
+                Spacer()
+                if locked {
+                    Text(L(.widgetProOnly, language).uppercased())
+                        .font(AppFont.mono(size: 9, medium: true))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Color(hex: "#20262B")))
+                } else if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(ThemeTokens(background: bg, accent: accent).accentColor)
+                }
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
-    }
-
-    @ViewBuilder
-    private func previewContent(scale s: CGFloat) -> some View {
-        let pad = 8 * s
-        let sp1 = 1 * s
-        let sp3 = 3 * s
-        let sp4 = 4 * s
-
-        switch design {
-        case .minimal:
-            VStack {
-                HStack {
-                    Text("7/20").font(.system(size: 6 * s, weight: .medium))
-                    Spacer()
-                }
-                Spacer()
-                Text("42.5")
-                    .font(.system(size: 18 * s, weight: .black))
-                + Text(" km").font(.system(size: 8 * s, weight: .semibold))
-                Spacer()
-            }
-            .foregroundColor(bg.mainText)
-            .padding(pad)
-
-        case .compact:
-            VStack(alignment: .leading, spacing: sp4) {
-                HStack {
-                    Text("7/20").font(.system(size: 5 * s, weight: .medium))
-                    Spacer()
-                    Text("11d").font(.system(size: 5 * s, weight: .bold))
-                }
-                Spacer()
-                Text("42.5")
-                    .font(.system(size: 14 * s, weight: .black))
-                + Text(" km").font(.system(size: 6 * s, weight: .semibold))
-                miniBar(progress: 0.42, height: 4 * s)
-            }
-            .foregroundColor(bg.mainText)
-            .padding(pad)
-
-        case .balanced:
-            VStack(alignment: .leading, spacing: sp3) {
-                HStack {
-                    Text("7/20").font(.system(size: 5 * s, weight: .medium))
-                    Spacer()
-                    Text("11d").font(.system(size: 5 * s, weight: .bold))
-                }
-                Spacer()
-                HStack(alignment: .bottom) {
-                    Text("42.5")
-                        .font(.system(size: 14 * s, weight: .black))
-                    + Text(" km").font(.system(size: 6 * s, weight: .semibold))
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: sp1) {
-                        Text("Mileage").font(.system(size: 4 * s, weight: .medium)).foregroundColor(bg.subText)
-                        Text("100km").font(.system(size: 7 * s, weight: .bold))
-                    }
-                }
-                miniBar(progress: 0.42, height: 4 * s)
-            }
-            .foregroundColor(bg.mainText)
-            .padding(pad)
-
-        case .complete:
-            VStack(alignment: .leading, spacing: sp3) {
-                HStack {
-                    Text("7/20").font(.system(size: 5 * s, weight: .medium))
-                    Text("·").foregroundColor(bg.subText)
-                    Text("11d").font(.system(size: 5 * s, weight: .bold)).foregroundColor(accent)
-                    Spacer()
-                }
-                HStack(spacing: sp4) {
-                    (Text("42.5")
-                        .font(.system(size: 14 * s, weight: .black))
-                    + Text(" km").font(.system(size: 6 * s, weight: .semibold)).foregroundColor(bg.subText))
-                    miniBar(progress: 0.42, height: 4 * s)
-                }
-                HStack {
-                    VStack(alignment: .leading, spacing: sp1) {
-                        Text("100km").font(.system(size: 5 * s, weight: .bold)).foregroundColor(accent)
-                        Text("Mileage").font(.system(size: 4 * s)).foregroundColor(bg.subText)
-                    }
-                    Spacer()
-                    VStack(alignment: .leading, spacing: sp1) {
-                        Text("57.5km").font(.system(size: 5 * s, weight: .bold)).foregroundColor(accent)
-                        Text("Left").font(.system(size: 4 * s)).foregroundColor(bg.subText)
-                    }
-                    Spacer()
-                    VStack(alignment: .leading, spacing: sp1) {
-                        Text("5.2km").font(.system(size: 5 * s, weight: .bold)).foregroundColor(accent)
-                        Text("/run").font(.system(size: 4 * s)).foregroundColor(bg.subText)
-                    }
-                }
-            }
-            .foregroundColor(bg.mainText)
-            .padding(pad)
-        }
-    }
-
-    private func miniBar(progress: Double, height: CGFloat) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: height / 2)
-                    .fill(bg.grayBg)
-                RoundedRectangle(cornerRadius: height / 2)
-                    .fill(accent)
-                    .frame(width: geo.size.width * CGFloat(progress))
-            }
-        }
-        .frame(height: height)
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -2709,7 +2654,6 @@ struct CalendarView: View {
 
     private var calendarGrid: some View {
         let days = getDaysInMonth()
-        let tokens = ThemeTokens(background: themeBackground, accent: themeAccent)
         let cols = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
         return LazyVGrid(columns: cols, spacing: 4) {
             ForEach(days, id: \.id) { day in
@@ -2717,18 +2661,17 @@ struct CalendarView: View {
                     let km = distanceKm(for: date)
                     let isSelected = isSameDay(date, selectedDate)
                     Button { selectedDate = date } label: {
-                        VStack(spacing: 4) {
-                            Text("\(day.number)")
-                                .font(AppFont.face(isSelected ? .semiBold : .regular, size: 12))
-                            Circle()
-                                .fill(km > 0 ? (isSelected ? tokens.accentForeground : cAccent) : .clear)
-                                .frame(width: 3, height: 3)
-                        }
-                        .foregroundStyle(isSelected ? tokens.accentForeground : cText)
-                        .frame(maxWidth: .infinity, minHeight: 39)
-                        .background(isSelected ? cAccent : (km > 0 ? tokens.accentSurfaceOnCard : .clear),
-                                    in: RoundedRectangle(cornerRadius: 12))
-                        .contentShape(Rectangle())
+                        Text("\(day.number)")
+                            .font(AppFont.face(isSelected ? .semiBold : .regular, size: 12))
+                            .foregroundStyle(intensityText(km: km))
+                            .frame(maxWidth: .infinity, minHeight: 39)
+                            .background(intensityFill(km: km), in: RoundedRectangle(cornerRadius: 12))
+                            .overlay {
+                                if isSelected {
+                                    RoundedRectangle(cornerRadius: 12).strokeBorder(cText, lineWidth: 2)
+                                }
+                            }
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
@@ -2744,12 +2687,42 @@ struct CalendarView: View {
         allSessions.filter { Calendar.current.isDate($0.date, equalTo: displayMonth, toGranularity: .month) }
     }
 
+    /// 뛴 거리에 따라 진해지는 3단계 (< 3 · < 6 · 6+, 표시 단위 기준)
+    private func intensityLevel(km: Double) -> Int {
+        guard km > 0 else { return 0 }
+        let display = km * distanceUnit.conversionFromKm
+        return display < 3 ? 1 : (display < 6 ? 2 : 3)
+    }
+
+    private func intensityFill(km: Double) -> Color {
+        switch intensityLevel(km: km) {
+        case 1: return cAccent.opacity(0.25)
+        case 2: return cAccent.opacity(0.55)
+        case 3: return cAccent
+        default: return .clear
+        }
+    }
+
+    private func intensityText(km: Double) -> Color {
+        switch intensityLevel(km: km) {
+        case 1: return themeBackground.isDark ? .white.opacity(0.9) : cText
+        case 2, 3: return ThemeTokens(background: themeBackground, accent: themeAccent).accentForeground
+        default: return cText
+        }
+    }
+
     private var calendarLegend: some View {
         let activeDays = Set(monthSessions.map { Calendar.current.component(.day, from: $0.date) }).count
-        return HStack(spacing: 8) {
-            HStack(spacing: 5) {
-                Circle().fill(cAccent).frame(width: 5, height: 5)
-                Text(t(.quietRunningDay))
+        let unit = distanceUnit.symbol
+        let levels: [(Color, String)] = [(cAccent.opacity(0.25), "< 3\(unit)"),
+                                         (cAccent.opacity(0.55), "< 6\(unit)"),
+                                         (cAccent, "6+\(unit)")]
+        return HStack(spacing: 10) {
+            ForEach(Array(levels.enumerated()), id: \.offset) { _, item in
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 3).fill(item.0).frame(width: 10, height: 10)
+                    Text(item.1)
+                }
             }
             Spacer()
             Text(String(format: t(.quietActiveDaysFmt), activeDays))

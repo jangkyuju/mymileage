@@ -26,6 +26,14 @@
 		AABBCC0011223344556677A6 /* ShareLayouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A5 /* ShareLayouts.swift */; };
 		AABBCC0011223344556677A8 /* ShareLayoutsPeriods.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A7 /* ShareLayoutsPeriods.swift */; };
 		AABBCC00112233445566C002 /* QuietShareLayouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC00112233445566C001 /* QuietShareLayouts.swift */; };
+		AABBCC00112233445566C006 /* QuietWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC00112233445566C005 /* QuietWidgetViews.swift */; };
+		AABBCC00112233445566C007 /* QuietWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC00112233445566C005 /* QuietWidgetViews.swift */; };
+		AABBCC00112233445566C010 /* DMSans-Variable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EEAABB001122334455660000 /* DMSans-Variable.ttf */; };
+		AABBCC00112233445566C011 /* BarlowCondensed-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EEAABB001122334455660001 /* BarlowCondensed-SemiBold.ttf */; };
+		AABBCC00112233445566C012 /* BarlowCondensed-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EEAABB001122334455660002 /* BarlowCondensed-Bold.ttf */; };
+		AABBCC00112233445566C013 /* IBMPlexMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EEAABB001122334455660003 /* IBMPlexMono-Regular.ttf */; };
+		AABBCC00112233445566C014 /* IBMPlexMono-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EEAABB001122334455660004 /* IBMPlexMono-Medium.ttf */; };
+		AABBCC00112233445566C004 /* ShareComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC00112233445566C003 /* ShareComposer.swift */; };
 		AABBCC0011223344556677AA /* ShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A9 /* ShareView.swift */; };
 		AABBCC0011223344556677AC /* SharePhotoSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677AB /* SharePhotoSaver.swift */; };
 		AABBCC0011223344556677A4 /* ShareOverlayKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A3 /* ShareOverlayKit.swift */; };
@@ -126,6 +134,8 @@
 		AABBCC0011223344556677A5 /* ShareLayouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLayouts.swift; sourceTree = "<group>"; };
 		AABBCC0011223344556677A7 /* ShareLayoutsPeriods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLayoutsPeriods.swift; sourceTree = "<group>"; };
 		AABBCC00112233445566C001 /* QuietShareLayouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietShareLayouts.swift; sourceTree = "<group>"; };
+		AABBCC00112233445566C005 /* QuietWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietWidgetViews.swift; sourceTree = "<group>"; };
+		AABBCC00112233445566C003 /* ShareComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareComposer.swift; sourceTree = "<group>"; };
 		AABBCC0011223344556677A9 /* ShareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareView.swift; sourceTree = "<group>"; };
 		AABBCC0011223344556677AB /* SharePhotoSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePhotoSaver.swift; sourceTree = "<group>"; };
 		AABBCC0011223344556677A3 /* ShareOverlayKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareOverlayKit.swift; sourceTree = "<group>"; };
@@ -234,6 +244,8 @@
 				AABBCC0011223344556677A9 /* ShareView.swift */,
 				AABBCC0011223344556677A7 /* ShareLayoutsPeriods.swift */,
 				AABBCC00112233445566C001 /* QuietShareLayouts.swift */,
+				AABBCC00112233445566C003 /* ShareComposer.swift */,
+				AABBCC00112233445566C005 /* QuietWidgetViews.swift */,
 				AABBCC0011223344556677A5 /* ShareLayouts.swift */,
 				AABBCC001122334455667704 /* HealthKitService.swift */,
 				AABBCC001122334455667791 /* OnboardingView.swift */,
@@ -499,6 +511,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				66B64C192F3EB27F0046DB87 /* Assets.xcassets in Resources */,
+				AABBCC00112233445566C010 /* DMSans-Variable.ttf in Resources */,
+				AABBCC00112233445566C011 /* BarlowCondensed-SemiBold.ttf in Resources */,
+				AABBCC00112233445566C012 /* BarlowCondensed-Bold.ttf in Resources */,
+				AABBCC00112233445566C013 /* IBMPlexMono-Regular.ttf in Resources */,
+				AABBCC00112233445566C014 /* IBMPlexMono-Medium.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -516,6 +533,8 @@
 				AABBCC0011223344556677AA /* ShareView.swift in Sources */,
 				AABBCC0011223344556677A8 /* ShareLayoutsPeriods.swift in Sources */,
 				AABBCC00112233445566C002 /* QuietShareLayouts.swift in Sources */,
+				AABBCC00112233445566C004 /* ShareComposer.swift in Sources */,
+				AABBCC00112233445566C006 /* QuietWidgetViews.swift in Sources */,
 				AABBCC0011223344556677A6 /* ShareLayouts.swift in Sources */,
 				AABBCC001122334455667705 /* HealthKitService.swift in Sources */,
 				AABBCC001122334455667790 /* OnboardingView.swift in Sources */,
@@ -560,6 +579,7 @@
 				66B64C2C2F4360DF0046DB87 /* SharedDataManager.swift in Sources */,
 				66B64C152F3EB2740046DB87 /* MotivationRunWidget.swift in Sources */,
 				AABBCC00112233445566770C /* LocalizedStrings.swift in Sources */,
+				AABBCC00112233445566C007 /* QuietWidgetViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
