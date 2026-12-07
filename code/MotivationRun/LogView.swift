@@ -20,7 +20,7 @@ struct LogView: View {
     let themeBackground: ThemeBackground
     let distanceUnit: DistanceUnit
     let appLanguage: AppLanguage
-    var tabBarHeight: CGFloat = 88
+    var tabBarHeight: CGFloat = 0
 
     @State private var monthGroups: [MonthGroup] = []
     @State private var isLoading = false

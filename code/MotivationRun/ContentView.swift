@@ -232,27 +232,27 @@ struct ContentView: View {
     }
 
     var body: some View {
-        // Tab content — all kept in memory to preserve scroll state.
-        // .overlay places FloatingTabBar in a separate UIKit layer above NavigationStack,
-        // which avoids UIKit hit-test interception from the UINavigationController.
-        ZStack {
+        // System tab bar: follows the platform look (Liquid Glass on iOS 26+),
+        // and gives VoiceOver tab semantics and the large-label viewer for free.
+        // Tab views stay alive between switches, so scroll state is kept.
+        TabView(selection: $selectedTab) {
             dashboardTab()
-                .opacity(selectedTab == 0 ? 1 : 0)
-                .allowsHitTesting(selectedTab == 0)
+                .tabItem { Label("Dashboard", systemImage: "chart.bar") }
+                .tag(0)
 
             LogView(themeAccent: themeAccent, themeBackground: themeBackground,
                     distanceUnit: distanceUnit, appLanguage: appLanguage,
-                    tabBarHeight: 88)
-                .opacity(selectedTab == 1 ? 1 : 0)
-                .allowsHitTesting(selectedTab == 1)
+                    tabBarHeight: 0)
+                .tabItem { Label("Log", systemImage: "list.bullet.rectangle") }
+                .tag(1)
 
             CalendarView(themeAccent: themeAccent, themeBackground: themeBackground,
                          distanceUnit: distanceUnit, appLanguage: appLanguage,
                          allSessions: allSessions,
                          goalType: goalType, goalTarget: goalTarget, goalHistory: goalHistory,
-                         tabBarHeight: 88)
-                .opacity(selectedTab == 2 ? 1 : 0)
-                .allowsHitTesting(selectedTab == 2)
+                         tabBarHeight: 0)
+                .tabItem { Label("Calendar", systemImage: "calendar") }
+                .tag(2)
 
             ShareView(sessions: allSessions,
                       goalType: goalType,
@@ -260,14 +260,14 @@ struct ContentView: View {
                       distanceUnit: distanceUnit,
                       themeAccent: themeAccent,
                       themeBackground: themeBackground,
-                      tabBarHeight: 88,
+                      tabBarHeight: 0,
                       appLanguage: appLanguage,
                       goalHistory: goalHistory,
                       isPro: storeManager.isPro,
                       runRequest: shareRequest)
                 .equatable()
-                .opacity(selectedTab == 3 ? 1 : 0)
-                .allowsHitTesting(selectedTab == 3)
+                .tabItem { Label("Share", systemImage: "square.and.arrow.up") }
+                .tag(3)
 
             SettingsTabView(
                 storeManager: storeManager,
@@ -293,12 +293,12 @@ struct ContentView: View {
                 onSetGoal: { showGoalSheet = true },
                 isSyncing: isSyncing,
                 lastSync: lastSync,
-                tabBarHeight: 88
+                tabBarHeight: 0
             )
-            .opacity(selectedTab == 4 ? 1 : 0)
-            .allowsHitTesting(selectedTab == 4)
+            .tabItem { Label("Settings", systemImage: "gearshape") }
+            .tag(4)
         }
-        .ignoresSafeArea(edges: .bottom)
+        .tint(cAccent)
         .onChange(of: scenePhase) { _, phase in
             // 화면 스타일이 System이면 앱으로 돌아올 때 기기 설정을 다시 따른다
             guard phase == .active, followSystemTheme else { return }
@@ -317,18 +317,6 @@ struct ContentView: View {
         .environment(\.themeStore, themeStore)
         .onChange(of: themeAccent) { themeStore.update(accent: themeAccent, background: themeBackground) }
         .onChange(of: themeBackground) { themeStore.update(accent: themeAccent, background: themeBackground) }
-        .overlay(alignment: .bottom) {
-            FloatingTabBar(
-                selectedTab: $selectedTab,
-                isDark: themeBackground.isDark,
-                appBg: cBg,
-                cardBg: cCard,
-                primaryColor: cAccent,
-                primarySoft: ThemeTokens(background: themeBackground, accent: themeAccent).accentSurfaceOnCard,
-                inkLow: cSub
-            )
-            .ignoresSafeArea(edges: .bottom)
-        }
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(
                 language: $appLanguage,
@@ -472,7 +460,7 @@ struct ContentView: View {
                     .padding(.vertical, 12)
                     .background(Color.black.opacity(0.78))
                     .cornerRadius(24)
-                    .padding(.bottom, 100)
+                    .padding(.bottom, 16)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
@@ -1510,7 +1498,7 @@ struct SettingsTabView: View {
     var onSetGoal: () -> Void
     var isSyncing: Bool
     var lastSync: Date? = nil
-    var tabBarHeight: CGFloat = 88
+    var tabBarHeight: CGFloat = 0
 
     @AppStorage(ThemeBackground.followSystemKey) private var followSystem = false
     @State private var isReconnecting = false
@@ -2627,7 +2615,7 @@ struct CalendarView: View {
     let goalType: GoalType
     let goalTarget: Double
     var goalHistory: [GoalHistoryEntry] = []
-    var tabBarHeight: CGFloat = 88
+    var tabBarHeight: CGFloat = 0
 
     @State private var selectedDate: Date = Date()
     @State private var displayMonth: Date = Date()

@@ -74,7 +74,7 @@ struct ShareView: View {
     let distanceUnit: DistanceUnit
     let themeAccent: ThemeAccent
     let themeBackground: ThemeBackground
-    var tabBarHeight: CGFloat = 88
+    var tabBarHeight: CGFloat = 0
     var appLanguage: AppLanguage = .english
     /// 월별 목표 기록 — 지난달은 그 달의 목표로 판정
     var goalHistory: [GoalHistoryEntry] = []
