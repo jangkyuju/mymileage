@@ -72,7 +72,7 @@ extension EnvironmentValues {
 
 enum ShareType {
     static func font(_ weight: PretendardWeight, _ designPx: CGFloat) -> Font {
-        .pretendard(weight, size: ShareCanvas.d(designPx))
+        AppFont.face(weight, size: ShareCanvas.d(designPx))
     }
     /// em 단위 자간 → pt
     static func tracking(_ em: CGFloat, _ designPx: CGFloat) -> CGFloat {
@@ -112,7 +112,7 @@ struct ShareLabel: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(ShareType.font(.semiBold, size))
+            .font(.custom("IBMPlexMono-Medium", size: ShareCanvas.d(size)))
             .tracking(ShareType.tracking(tracking, size))
             .foregroundColor(color ?? ink.f2)
             .lineLimit(1)
@@ -131,8 +131,8 @@ struct ShareHero: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: ShareCanvas.d(6)) {
             Text(value)
-                .font(ShareType.font(.extraBold, size))
-                .tracking(ShareType.tracking(-0.06, size))
+                .font(.custom("BarlowCondensed-Bold", size: ShareCanvas.d(size)))
+                .tracking(ShareType.tracking(-0.023, size))
                 .monospacedDigit()
                 .foregroundColor(ink.fg)
             if let unit {
@@ -217,9 +217,9 @@ struct ShareOutlineText: View {
 
     var body: some View {
         let shape = OutlineGlyphShape(text: text,
-                                      fontName: PretendardWeight.extraBold.postScriptName,
+                                      fontName: "BarlowCondensed-Bold",
                                       fontSize: ShareCanvas.d(size),
-                                      kern: ShareType.tracking(-0.06, size))
+                                      kern: ShareType.tracking(-0.023, size))
         shape
             .stroke(ink.fg, lineWidth: ShareCanvas.d(lineWidth))
             .frame(width: shape.bounds.width, height: shape.bounds.height)
@@ -556,12 +556,12 @@ struct ShareReportChart: View {
 
 struct ShareCheckerboard: View {
     let ink: ShareInk
-    var cell: CGFloat = 14
+    var cell: CGFloat = 9
 
     var body: some View {
-        // 흰 글자 → 어두운 체크무늬, 검은 글자 → 밝은 체크무늬 (디자인과 동일)
-        let a = ink == .white ? Color(red: 0x2A / 255, green: 0x2D / 255, blue: 0x33 / 255) : .white
-        let b = ink == .white ? Color(red: 0x33 / 255, green: 0x36 / 255, blue: 0x3D / 255) : Color(red: 0xE6 / 255, green: 0xE8 / 255, blue: 0xEC / 255)
+        // 흰 글자 → 어두운 체크무늬, 검은 글자 → 밝은 체크무늬 (Quiet Performance 목업 값)
+        let a = ink == .white ? Color(red: 0x20 / 255, green: 0x26 / 255, blue: 0x2B / 255) : Color(red: 0xF9 / 255, green: 0xFA / 255, blue: 0xF8 / 255)
+        let b = ink == .white ? Color(red: 0x2C / 255, green: 0x33 / 255, blue: 0x39 / 255) : Color(red: 0xE0 / 255, green: 0xE3 / 255, blue: 0xE5 / 255)
         Canvas { ctx, size in
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(a))
             let cols = Int(ceil(size.width / cell)), rows = Int(ceil(size.height / cell))

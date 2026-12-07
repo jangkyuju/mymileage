@@ -61,7 +61,7 @@ struct ShareGoalProgress: Equatable {
     var fraction: Double { target > 0 ? current / target : 0 }
     var clampedFraction: Double { min(max(fraction, 0), 1) }
     /// 표시용 정수 % (내림: 99.6% → 99, 목표 미달인데 100으로 보이지 않게)
-    var percent: Int { Int((fraction * 100).rounded(.down)) }
+    var percent: Int { Int((fraction * 100 + 1e-10).rounded(.down)) }
     var isMet: Bool { target > 0 && current >= target }
 
     static func make(type: GoalType, target: Double, totals: ShareTotals, unit: DistanceUnit) -> ShareGoalProgress {
@@ -108,9 +108,12 @@ struct RunShareSummary: Equatable {
     /// 이 러닝이 속한 달의 목표 진행률 — 그 달 1일부터 이 러닝까지 누적 (이 러닝 포함)
     let monthGoal: ShareGoalProgress
     let monthStart: Date
+    /// 그 달의 몇 번째 러닝인지 (1부터, 이 러닝 포함)
+    var runNumberInMonth: Int = 1
 
     static func == (a: RunShareSummary, b: RunShareSummary) -> Bool {
         a.session.id == b.session.id && a.monthGoal == b.monthGoal && a.monthStart == b.monthStart
+            && a.runNumberInMonth == b.runNumberInMonth
     }
 }
 
@@ -128,6 +131,11 @@ struct PeriodShareSummary: Equatable {
     let months: [ShareBucket]
     /// months와 같은 순서의 월별 목표 진행률. 주간은 asOf가 속한 달 하나.
     let monthGoals: [ShareMonthGoal]
+    /// 바로 앞 기간(지난주·지난달·지난 분기·작년) 전체 합계
+    var previousTotals: ShareTotals = ShareTotals()
+    /// 기간 안에서 가장 긴 러닝 (거리 km, 시작 시각). 러닝이 없으면 nil.
+    var longestRunKm: Double = 0
+    var longestRunDate: Date? = nil
 
     /// 끝난 달 중 목표를 달성한 달 수 / 끝났거나 진행 중인 달 수 ("3 of 9 met")
     var monthsMet: Int { monthGoals.filter { !$0.isFuture && $0.progress.isMet }.count }
@@ -150,9 +158,10 @@ struct ShareSummaryBuilder {
     let sessions: [RunSession]
     let goalType: GoalType
     let distanceUnit: DistanceUnit
-    /// 해당 달(그 달 1일)의 목표. 지금은 현재 목표를 모든 달에 쓰고,
-    /// 월별 목표 기록이 생기면 여기서 달마다 다른 값을 돌려주면 된다.
+    /// Target fallback for callers without monthly history.
+    /// monthlyGoal supplies both historical goal kind and target when available.
     let goalTarget: (Date) -> Double
+    let monthlyGoal: ((Date) -> (type: GoalType, target: Double))?
     let now: Date
     let calendar: Calendar
 
@@ -161,10 +170,12 @@ struct ShareSummaryBuilder {
          goalTarget: @escaping (Date) -> Double,
          distanceUnit: DistanceUnit,
          now: Date = Date(),
-         calendar: Calendar = .current) {
+         calendar: Calendar = .current,
+         monthlyGoal: ((Date) -> (type: GoalType, target: Double))? = nil) {
         self.sessions = sessions.sorted { $0.date < $1.date }
         self.goalType = goalType
         self.goalTarget = goalTarget
+        self.monthlyGoal = monthlyGoal
         self.distanceUnit = distanceUnit
         self.now = now
         var cal = calendar
@@ -219,11 +230,13 @@ struct ShareSummaryBuilder {
         var upToRun = sessions.filter { $0.date >= month.start && $0.date <= session.date }
         // 다른 화면에서 받은 러닝이 목록에 아직 없으면(동기화 직후 등) 그 러닝도 목표에 넣는다
         if !sessions.contains(where: { $0.isSameRun(as: session) }) { upToRun.append(session) }
-        let progress = ShareGoalProgress.make(type: goalType,
-                                              target: goalTarget(month.start),
+        let goal = monthlyGoal?(month.start) ?? (type: goalType, target: goalTarget(month.start))
+        let progress = ShareGoalProgress.make(type: goal.type,
+                                              target: goal.target,
                                               totals: ShareTotals(upToRun),
                                               unit: distanceUnit)
-        return RunShareSummary(session: session, monthGoal: progress, monthStart: month.start)
+        return RunShareSummary(session: session, monthGoal: progress, monthStart: month.start,
+                               runNumberInMonth: max(upToRun.count, 1))
     }
 
     /// 가장 최근 러닝 (개별 Run 탭 기본값)
@@ -297,14 +310,19 @@ struct ShareSummaryBuilder {
                                       isFuture: isFuture,
                                       isCurrent: isCurrent,
                                       level: 0))
+            let goal = monthlyGoal?(start) ?? (type: goalType, target: goalTarget(start))
             goals.append(ShareMonthGoal(monthStart: start,
-                                        progress: .make(type: goalType,
-                                                        target: goalTarget(start),
+                                        progress: .make(type: goal.type,
+                                                        target: goal.target,
                                                         totals: monthTotals,
                                                         unit: distanceUnit),
                                         isFuture: isFuture,
                                         isCurrent: isCurrent))
         }
+
+        let previousRange = interval(of: kind, containing: range.start.addingTimeInterval(-1))
+        let previousTotals = ShareTotals(sessions.filter { previousRange.contains($0.date) })
+        let longest = inPeriod.max { $0.distanceKm < $1.distanceKm }
 
         return PeriodShareSummary(kind: kind,
                                   interval: range,
@@ -313,7 +331,10 @@ struct ShareSummaryBuilder {
                                   totals: totals,
                                   days: days,
                                   months: months,
-                                  monthGoals: goals)
+                                  monthGoals: goals,
+                                  previousTotals: previousTotals,
+                                  longestRunKm: longest?.distanceKm ?? 0,
+                                  longestRunDate: longest?.date)
     }
 
     // MARK: Heatmap level

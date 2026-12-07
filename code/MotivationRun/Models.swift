@@ -6,6 +6,7 @@
 
 import Foundation
 import SwiftUI
+import UIKit
 
 // MARK: - Color Hex Extension (shared: main app + widget targets)
 
@@ -170,49 +171,31 @@ enum ThemeAccent: String, Codable, CaseIterable {
         }
     }
 
-    // HMG Point Color System — base color for light theme
-    var color: Color {
+    // Quiet Performance: selected blue, with equally restrained alternatives.
+    var lightHex: String {
         switch self {
-        case .blue:   return Color(hex: "#3478FE")
-        case .green:  return Color(hex: "#04B249")
-        case .orange: return Color(hex: "#FD6A00")
-        case .red:    return Color(hex: "#F13E3E")
-        case .purple: return Color(hex: "#913DE5")
-        case .yellow: return Color(hex: "#FFB902")
+        case .blue: return "#3C53A3"
+        case .green: return "#376A65"
+        case .orange: return "#A55B2F"
+        case .red: return "#A44748"
+        case .purple: return "#7062A3"
+        case .yellow: return "#856B16"
         }
     }
-
-    // Dark theme variant (brighter for contrast on dark bg)
-    var colorDark: Color {
+    var darkHex: String {
         switch self {
-        case .blue:   return Color(hex: "#94BBFF")
-        case .green:  return Color(hex: "#38B249")
-        case .orange: return Color(hex: "#FD8C2F")
-        case .red:    return Color(hex: "#F75050")
-        case .purple: return Color(hex: "#B266EE")
-        case .yellow: return Color(hex: "#F9BA21")
+        case .blue: return "#A2B1E2"
+        case .green: return "#8ABFB5"
+        case .orange: return "#E6AA80"
+        case .red: return "#E59A9B"
+        case .purple: return "#BAACE4"
+        case .yellow: return "#DFC86C"
         }
     }
-
-    // Soft container background
-    var containerColor: Color {
-        switch self {
-        case .blue:   return Color(hex: "#ECF6FF")
-        case .green:  return Color(hex: "#EBF4EE")
-        case .orange: return Color(hex: "#FFEBDD")
-        case .red:    return Color(hex: "#FEECEC")
-        case .purple: return Color(hex: "#F5EBFE")
-        case .yellow: return Color(hex: "#FCF2D8")
-        }
-    }
-
-    /// 포인트 색상 위에 올라가는 텍스트/아이콘 색상
-    var foregroundColor: Color {
-        switch self {
-        case .yellow, .orange: return Color(hex: "#0E1116")
-        case .blue, .green, .red, .purple: return .white
-        }
-    }
+    var color: Color { Color(hex: lightHex) }
+    var colorDark: Color { Color(hex: darkHex) }
+    var containerColor: Color { ThemeTokens(background: .white, accent: self).accentSurface }
+    var foregroundColor: Color { .white }
 }
 
 // MARK: - ThemeBackground
@@ -225,43 +208,50 @@ enum ThemeBackground: String, Codable, CaseIterable {
     }
 
     var isDark: Bool  { self == .black }
+
+    /// 설정 › 화면 스타일 › System 을 고르면 true (UserDefaults.standard)
+    static let followSystemKey = "themeFollowSystem"
+    /// 기기 설정의 라이트/다크 (앱의 preferredColorScheme 영향을 받지 않는 화면 trait)
+    static var system: ThemeBackground {
+        UIScreen.main.traitCollection.userInterfaceStyle == .dark ? .black : .white
+    }
     var colorScheme: ColorScheme { isDark ? .dark : .light }
 
     // HMG Design System Tokens
     // Light: #F4F5F7 bg, #FFFFFF card, Hyundai Navy #0A1F4A primary
-    // Dark: #0B0D12 bg, #161A22 card, Blue #5790FE primary
+    // Dark: #151719 bg, #212428 card, Blue #5790FE primary
 
     var appBg:    Color {
-        isDark ? Color(hex: "#0B0D12") : Color(hex: "#E8EAED")
+        isDark ? Color(hex: "#151719") : Color(hex: "#F3F4F5")
     }
     var cardBg:   Color {
-        isDark ? Color(hex: "#161A22") : Color(hex: "#F5F6F8")
+        isDark ? Color(hex: "#212428") : Color(hex: "#FFFFFF")
     }
     var cardSoft: Color {
-        isDark ? Color(hex: "#1B2029") : Color(hex: "#F0F1F4")
+        isDark ? Color(hex: "#292D31") : Color(hex: "#EEF0F2")
     }
     var grayBg:   Color {
-        isDark ? Color(hex: "#262B36") : Color(hex: "#DFE1E5")
+        isDark ? Color(hex: "#343B40") : Color(hex: "#DFE4E6")
     }
     var graySoft: Color {
-        isDark ? Color(hex: "#1E2330") : Color(hex: "#E6E8EB")
+        isDark ? Color(hex: "#292D31") : Color(hex: "#E9ECEF")
     }
     var subText:  Color {
-        isDark ? Color(hex: "#6B768C") : Color(hex: "#8E949F")
+        isDark ? Color(hex: "#AAB3B9") : Color(hex: "#626E77")
     }
     var mainText: Color {
-        isDark ? Color(hex: "#F2F3F5") : Color(hex: "#0E1116")
+        isDark ? Color(hex: "#F0F1EC") : Color(hex: "#182026")
     }
     var lineColor: Color {
-        isDark ? Color(hex: "#262B36") : Color(hex: "#ECEEF1")
+        isDark ? Color(hex: "#343B40") : Color(hex: "#DFE4E6")
     }
     // Medium-grey text (between mainText and subText)
     var inkMid: Color {
-        isDark ? Color(hex: "#9FA6B2") : Color(hex: "#5C6779")
+        isDark ? Color(hex: "#BCC4C9") : Color(hex: "#4F5B64")
     }
     // Lightest grey text / disabled / placeholder
     var inkOff: Color {
-        isDark ? Color(hex: "#4A5366") : Color(hex: "#B2B6BD")
+        isDark ? Color(hex: "#77828A") : Color(hex: "#88929A")
     }
 }
 
@@ -297,6 +287,7 @@ struct RunSession: Codable, Identifiable {
     var distanceKm: Double
     var calories: Double
     var durationMinutes: Double
+    var avgHeartRateBpm: Double? = nil
 
     var paceMinPerKm: Double {
         guard distanceKm > 0 else { return 0 }
@@ -431,6 +422,35 @@ struct ThemeTokens {
     var line: Color { background.lineColor }
     var mainText: Color { background.mainText }
     var subText: Color { background.subText }
+    var accentForeground: Color { background.isDark ? Color(hex: "#11201F") : .white }
+    /// An opaque 10% tint, so it stays consistent in sheets and navigation stacks.
+    var accentSurface: Color {
+        let base = background.isDark ? "151719" : "F3F4F5"
+        let tint = (background.isDark ? accent.darkHex : accent.lightHex).dropFirst()
+        let b = UInt32(base, radix: 16) ?? 0
+        let a = UInt32(tint, radix: 16) ?? 0
+        func channel(_ shift: UInt32) -> Double {
+            (Double((b >> shift) & 255) * 0.9 + Double((a >> shift) & 255) * 0.1) / 255
+        }
+        return Color(red: channel(16), green: channel(8), blue: channel(0))
+    }
+    /// Soft tint used for small controls on the page background (back/share circles).
+    var accentSurfaceOnPaper: Color { accentSurface }
+    /// Mockup `--soft`: the same 10% accent tint over the card surface.
+    var accentSurfaceOnCard: Color {
+        let base = background.isDark ? "212428" : "FFFFFF"
+        let tint = (background.isDark ? accent.darkHex : accent.lightHex).dropFirst()
+        let b = UInt32(base, radix: 16) ?? 0
+        let a = UInt32(tint, radix: 16) ?? 0
+        func channel(_ shift: UInt32) -> Double {
+            (Double((b >> shift) & 255) * 0.9 + Double((a >> shift) & 255) * 0.1) / 255
+        }
+        return Color(red: channel(16), green: channel(8), blue: channel(0))
+    }
+}
+
+enum QuietStyle {
+    static let cardRadius: CGFloat = 28
 }
 
 private struct ThemeStoreKey: EnvironmentKey {
@@ -446,3 +466,17 @@ extension EnvironmentValues {
     var themeTokens: ThemeTokens { self[ThemeStoreKey.self].tokens }
 }
 
+
+/// Legacy dashboard history stored targets in their original display unit.
+struct MonthGoal: Codable, Equatable {
+    var type: GoalType
+    var target: Double
+    var unit: DistanceUnit
+    func target(in displayUnit: DistanceUnit) -> Double {
+        type == .distance ? target / unit.conversionFromKm * displayUnit.conversionFromKm : target
+    }
+}
+struct GoalHistory: Codable {
+    var baseline: MonthGoal
+    var months: [String: MonthGoal]
+}

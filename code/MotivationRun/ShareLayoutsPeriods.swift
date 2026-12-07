@@ -21,10 +21,10 @@ struct ShareGoalSub: View {
     @Environment(\.shareInk) private var ink
 
     var body: some View {
-        (Text(ctx.goalNumber(progress.current) + " ")
+        (Text(ctx.forGoal(progress.type).goalNumber(progress.current) + " ")
             .font(ShareType.font(.extraBold, 22))
             .foregroundColor(ink.fg)
-         + Text("/ \(ctx.goalTargetText(progress)) \(ctx.goalUnit)")
+         + Text("/ \(ctx.goalTargetText(progress)) \(ctx.forGoal(progress.type).goalUnit)")
             .font(ShareType.font(.light, 14))
             .foregroundColor(ink.f2))
             .tracking(ShareType.tracking(-0.03, 22))
@@ -140,25 +140,12 @@ struct MonthShareLayouts: View {
         case .d: goalMet
         case .e: ringCompact
         case .f: report
-        default: goalHero
+        default: EmptyView()
         }
     }
 
     private func percentHero(_ size: CGFloat, _ unitSize: CGFloat) -> ShareHero {
         ShareHero(value: "\(goal.percent)", unit: "%", size: size, unitSize: unitSize)
-    }
-
-    // A · Goal Hero — 목표 %가 주인공
-    private var goalHero: some View {
-        ShareCard {
-            VStack(alignment: .leading, spacing: 0) {
-                ShareLabel(text: monthLabel)
-                percentHero(70, 21).padding(.top, px(16))
-                ShareGoalSub(progress: goal, ctx: ctx).padding(.top, px(12))
-                ShareGoalBar(fraction: goal.fraction).padding(.top, px(14))
-                stats.padding(.top, px(22))
-            }
-        }
     }
 
     // B · Calendar — 달력 타일 (진할수록 많이 뛴 날, 오늘 테두리)
@@ -419,15 +406,14 @@ struct QuarterShareLayouts: View {
     private var hero: String { ctx.distance(p.totals.distanceKm) }
     private var stats: ShareStatRow { ShareStatRow(stats: ctx.periodStats(p.totals, withPace: false)) }
     private func monthName(_ g: ShareMonthGoal) -> String { ctx.format(g.monthStart, "MMM") }
-    private func amount(_ g: ShareMonthGoal) -> String { ctx.goalNumber(g.progress.current) }
+    private func amount(_ g: ShareMonthGoal) -> String { ctx.forGoal(g.progress.type).goalNumber(g.progress.current) }
 
     var body: some View {
         switch variant {
-        case .b: monthBars
         case .c: fillGauges
         case .d: tripleRings
         case .e: inProgress
-        default: monthLines
+        default: EmptyView()
         }
     }
 
@@ -436,64 +422,6 @@ struct QuarterShareLayouts: View {
             ShareLabel(text: quarterLabel)
             ShareHero(value: hero, unit: ctx.unitSymbol, size: 42, unitSize: 13).padding(.top, px(14))
             stats.padding(.top, px(18))
-        }
-    }
-
-    // A · Hero + Month Lines — 월별 총량·달성률 3줄
-    private var monthLines: some View {
-        ShareCard {
-            VStack(alignment: .leading, spacing: 0) {
-                ShareLabel(text: quarterLabel)
-                ShareHero(value: hero, unit: ctx.unitSymbol, size: 59, unitSize: 17).padding(.top, px(16))
-                stats.padding(.top, px(22))
-                VStack(alignment: .leading, spacing: px(12)) {
-                    ForEach(Array(p.monthGoals.enumerated()), id: \.offset) { _, g in
-                        VStack(alignment: .leading, spacing: px(8)) {
-                            HStack(alignment: .firstTextBaseline) {
-                                ShareLabel(text: monthName(g) + " ·")
-                                (Text(g.isFuture ? "—" : amount(g)).font(ShareType.font(.bold, 11)).foregroundColor(ink.fg)
-                                 + Text(" " + ctx.goalUnit).font(ShareType.font(.light, 11)).foregroundColor(ink.f2))
-                                    .fixedSize()
-                                Spacer()
-                                Text(g.isFuture ? "—" : "\(g.progress.percent)%" + (g.progress.isMet ? " ✓" : ""))
-                                    .font(ShareType.font(.bold, 11))
-                                    .foregroundColor(ink.fg)
-                            }
-                            ShareGoalBar(fraction: g.isFuture ? 0 : g.progress.fraction, showsKnob: !g.isFuture)
-                        }
-                        .opacity(g.isFuture ? 0.45 : 1)
-                    }
-                }
-                .padding(.top, px(22))
-            }
-        }
-    }
-
-    // B · Month Bars — 월별 막대 + 목표선, 넘은 달만 진하게
-    private var monthBars: some View {
-        ShareCard(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 0) {
-                topBlock
-                Spacer(minLength: px(16))
-                ShareQuarterBars(goals: p.monthGoals, ctx: ctx)
-                // 값은 막대 위가 아니라 아래에 — 목표선과 겹치지 않게
-                HStack(spacing: 0) {
-                    ForEach(Array(p.monthGoals.enumerated()), id: \.offset) { _, g in
-                        VStack(spacing: px(4)) {
-                            ShareLabel(text: monthName(g), color: ink.fg)
-                            Text(g.isFuture ? "—" : amount(g))
-                                .font(ShareType.font(.extraBold, 12))
-                                .foregroundColor(ink.fg)
-                            ShareLabel(text: g.isFuture ? "—" : "\(g.progress.percent)%", tracking: 0.06)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .opacity(g.isFuture ? 0.45 : 1)
-                    }
-                }
-                .padding(.top, px(10))
-                ShareGoalLineLegend(text: "Goal \(ctx.goalTargetText(p.monthGoals.first?.progress ?? ShareGoalProgress(type: ctx.goalType, target: 0, current: 0))) \(ctx.goalUnit)")
-                    .padding(.top, px(12))
-            }
         }
     }
 
@@ -519,7 +447,7 @@ struct QuarterShareLayouts: View {
                             .clipShape(Capsule())
                             .overlay(Capsule().stroke(ink.fg, lineWidth: px(1.5)))
                             ShareLabel(text: monthName(g), color: ink.fg).padding(.top, px(10))
-                            ShareLabel(text: (g.isFuture ? "—" : amount(g)) + " " + ctx.goalUnit, tracking: 0.06).padding(.top, px(4))
+                            ShareLabel(text: (g.isFuture ? "—" : amount(g)) + " " + ctx.forGoal(g.progress.type).goalUnit, tracking: 0.06).padding(.top, px(4))
                         }
                         .opacity(g.isFuture ? 0.45 : 1)
                         .frame(maxWidth: .infinity)
@@ -547,7 +475,7 @@ struct QuarterShareLayouts: View {
                     VStack(alignment: .leading, spacing: px(12)) {
                         ForEach(Array(p.monthGoals.prefix(3).enumerated()), id: \.offset) { i, g in
                             ShareStat(value: g.isFuture ? "—" : "\(g.progress.percent)%",
-                                      suffix: g.isFuture ? nil : amount(g) + " " + ctx.goalUnit,
+                                      suffix: g.isFuture ? nil : amount(g) + " " + ctx.forGoal(g.progress.type).goalUnit,
                                       label: monthName(g) + " · " + positions[i])
                         }
                     }
@@ -573,7 +501,7 @@ struct QuarterShareLayouts: View {
                         VStack(alignment: .leading, spacing: px(8)) {
                             ShareGoalHeader(label: monthName(g), value: g.isFuture ? "—" : "\(g.progress.percent)%")
                             ShareGoalBar(fraction: g.isFuture ? 0 : g.progress.fraction, showsKnob: !g.isFuture)
-                            ShareLabel(text: (g.isFuture ? "—" : amount(g)) + " " + ctx.goalUnit, tracking: 0.06)
+                            ShareLabel(text: (g.isFuture ? "—" : amount(g)) + " " + ctx.forGoal(g.progress.type).goalUnit, tracking: 0.06)
                         }
                         .opacity(g.isFuture ? 0.45 : 1)
                         .frame(maxWidth: .infinity)
@@ -584,7 +512,7 @@ struct QuarterShareLayouts: View {
                     if let current {
                         let left = remainingDaysInMonth(from: p.asOf, calendar: ctx.calendar)
                         Text("This month ") + Text("\(current.progress.percent)%").foregroundColor(ink.fg).bold()
-                            + Text(" of \(ctx.goalTargetText(current.progress)) \(ctx.goalUnit) · \(left) days left")
+                            + Text(" of \(ctx.goalTargetText(current.progress)) \(ctx.forGoal(current.progress.type).goalUnit) · \(left) days left")
                     } else {
                         Text(p.settledMetText.replacingOccurrences(of: " met", with: " months met"))
                     }
@@ -593,61 +521,6 @@ struct QuarterShareLayouts: View {
                 .foregroundColor(ink.f2)
                 .padding(.top, px(14))
             }
-        }
-    }
-}
-
-/// 분기 월별 막대 + 목표 점선 (분기 B)
-struct ShareQuarterBars: View {
-    let goals: [ShareMonthGoal]
-    let ctx: ShareLayoutContext
-    var height: CGFloat = 168
-    @Environment(\.shareInk) private var ink
-
-    var body: some View {
-        let target = goals.first?.progress.target ?? 0
-        let maxV = max(target * 1.15, goals.map(\.progress.current).max() ?? 0, 0.0001)
-        let area = px(height)
-        let goalY = area * CGFloat(min(target / maxV, 1))
-        ZStack(alignment: .bottomLeading) {
-            HStack(alignment: .bottom, spacing: 0) {
-                ForEach(Array(goals.enumerated()), id: \.offset) { _, g in
-                    RoundedRectangle(cornerRadius: px(22), style: .continuous)
-                        .fill(g.progress.isMet ? ink.fg : ink.f3)
-                        .frame(width: px(44), height: max(area * CGFloat(min(g.progress.current / maxV, 1)), px(2)))
-                        .frame(maxWidth: .infinity)
-                        .opacity(g.isFuture ? 0.45 : 1)
-                }
-            }
-            ShareDashedLine()
-                .offset(y: -goalY)
-        }
-        .frame(height: area, alignment: .bottom)
-    }
-}
-
-/// 가로 점선 (목표선)
-struct ShareDashedLine: View {
-    @Environment(\.shareInk) private var ink
-    var body: some View {
-        GeometryReader { geo in
-            Path { p in
-                p.move(to: CGPoint(x: 0, y: 0.5))
-                p.addLine(to: CGPoint(x: geo.size.width, y: 0.5))
-            }
-            .stroke(ink.f3, style: StrokeStyle(lineWidth: px(1.2), dash: [px(4), px(3)]))
-        }
-        .frame(height: 1)
-    }
-}
-
-/// 점선 범례 "- - - GOAL 115 KM"
-struct ShareGoalLineLegend: View {
-    let text: String
-    var body: some View {
-        HStack(spacing: px(6)) {
-            ShareDashedLine().frame(width: px(18))
-            ShareLabel(text: text)
         }
     }
 }
@@ -667,8 +540,9 @@ struct YearShareLayouts: View {
     private var hero: String { ctx.distance(p.totals.distanceKm) }
     private var stats: ShareStatRow { ShareStatRow(stats: ctx.periodStats(p.totals)) }
     private var goalTitle: String {
+        if Set(p.monthGoals.map { "\($0.progress.type.rawValue)|\($0.progress.target)" }).count > 1 { return "Monthly goals" }
         guard let g = p.monthGoals.first else { return "Monthly goal" }
-        return "Monthly goal \(ctx.goalTargetText(g.progress)) \(ctx.goalUnit)"
+        return "Monthly goal \(ctx.goalTargetText(g.progress)) \(ctx.forGoal(g.progress.type).goalUnit)"
     }
     private var strip: some View {
         ShareDotHeatmap(cells: p.heatmapStripCells(calendar: ctx.calendar), rows: 7)
@@ -679,24 +553,8 @@ struct YearShareLayouts: View {
         case .b: split
         case .c: heatmapLed
         case .d: monthRows
-        case .e: editorial
         case .f: report
-        default: stack
-        }
-    }
-
-    // A · Stack — 거리 → 지표 → 목표 막대 → 히트맵
-    private var stack: some View {
-        ShareCard {
-            VStack(alignment: .leading, spacing: 0) {
-                ShareLabel(text: yearLabel)
-                ShareHero(value: hero, unit: ctx.unitSymbol, size: 59, unitSize: 17).padding(.top, px(16))
-                stats.padding(.top, px(20))
-                ShareGoalHeader(label: goalTitle, value: p.settledMetText).padding(.top, px(22))
-                ShareMonthGoalColumns(goals: p.monthGoals, height: 56, barWidth: 10).padding(.top, px(10))
-                ShareMonthLetters(goals: p.monthGoals).padding(.top, px(6))
-                strip.padding(.top, px(16))
-            }
+        default: EmptyView()
         }
     }
 
@@ -746,7 +604,8 @@ struct YearShareLayouts: View {
                     ForEach(Array(p.monthGoals.enumerated()), id: \.offset) { _, g in
                         ShareHBarRow(label: ctx.format(g.monthStart, "MMM").uppercased(),
                                      fraction: g.progress.clampedFraction,
-                                     value: g.isFuture ? "" : ctx.goalNumber(g.progress.current),
+                                     value: g.isFuture ? "" : ctx.forGoal(g.progress.type).goalNumber(g.progress.current) + " " + ctx.forGoal(g.progress.type).goalUnit,
+                                     valueWidth: 70,
                                      isFuture: g.isFuture,
                                      labelColor: (g.progress.isMet || g.isCurrent) ? ink.fg : (g.isFuture ? ink.f3 : ink.f2),
                                      rowHeight: 7)
@@ -754,28 +613,6 @@ struct YearShareLayouts: View {
                     }
                 }
                 .padding(.top, px(8))
-                strip.padding(.top, px(16))
-            }
-        }
-    }
-
-    // E · Editorial — 아웃라인 숫자 + 모서리 연도·횟수
-    private var editorial: some View {
-        ShareCard(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    ShareCornerText(top: ctx.format(p.interval.start, "yyyy"), bottom: "Jan — " + ctx.format(throughMonth, "MMM"))
-                    Spacer()
-                    ShareCornerText(top: "Runs", bottom: "\(p.totals.runs)", alignment: .trailing)
-                }
-                Spacer(minLength: px(16))
-                ShareLabel(text: ctx.unitWord)
-                ShareOutlineText(text: hero, size: 67).padding(.top, px(14))
-                ShareRule().padding(.top, px(18))
-                ShareSplitRow(left: ShareFormat.shortDuration(minutes: p.totals.durationMinutes),
-                              right: ctx.pace(p.totals) + " " + ctx.paceSuffix).padding(.top, px(12))
-                ShareGoalHeader(label: "Monthly goal", value: p.settledMetText).padding(.top, px(20))
-                ShareMonthGoalColumns(goals: p.monthGoals, height: 34, barWidth: 6).padding(.top, px(10))
                 strip.padding(.top, px(16))
             }
         }

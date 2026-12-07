@@ -7,6 +7,7 @@
 
 import XCTest
 import SwiftUI
+import UIKit
 @testable import MotivationRun
 
 final class MotivationRunTests: XCTestCase {
@@ -400,21 +401,32 @@ final class ShareSummaryTests: XCTestCase {
         cases.append(("4-quarter-q4", .quarter, .period(b.periodSummary(.quarter))))
         cases.append(("5-year", .year, .period(b.periodSummary(.year))))
 
+        let mixed = ShareSummaryBuilder(sessions: yearRuns, goalType: .distance, goalTarget: { _ in 115 },
+            distanceUnit: .km, now: date(2026, 10, 9, 12), calendar: cal, monthlyGoal: { day in
+                switch self.cal.component(.month, from: day) {
+                case ...7: return (.distance, 100)
+                case 8: return (.calories, 5000)
+                default: return (.duration, 10)
+                }
+            })
+        cases.append(("4-quarter-mixed-goals", .quarter, .period(mixed.periodSummary(.quarter, offset: -1))))
+        cases.append(("5-year-mixed-goals", .year, .period(mixed.periodSummary(.year))))
+
         // CI가 TEST_RUNNER_SHARE_RENDER_DIR를 주면 미리보기 PNG를 저장 (체크무늬 배경 위)
         let outDir = ProcessInfo.processInfo.environment["SHARE_RENDER_DIR"]
         if let outDir { try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true) }
 
         var rendered = 0
         for c in cases {
-            for v in ShareLayoutCatalog.variants(for: c.kind) {
+            for v in ShareLayoutCatalog.layouts(for: c.kind) {
                 for ink in ShareInk.allCases {
-                    let layout = ShareLayoutView(variant: v, data: c.data, context: ctx)
-                    let image = try XCTUnwrap(ShareExporter.image(layout, ink: ink)?.cgImage, "\(c.name) \(v.letter) \(ink)")
+                    let layout = ShareLayoutView(layout: v, data: c.data, context: ctx)
+                    let image = try XCTUnwrap(ShareExporter.image(layout, ink: ink)?.cgImage, "\(c.name) \(v.id) \(ink)")
                     XCTAssertEqual(image.width, 1080)
                     XCTAssertEqual(image.height, 1920)
                     let (corner, maxAlpha) = alphaStats(image, step: 11)
-                    XCTAssertEqual(corner, 0, "\(c.name) \(v.letter) \(ink): 배경 투명")
-                    XCTAssertGreaterThan(maxAlpha, 200, "\(c.name) \(v.letter) \(ink): 내용이 그려져야 함")
+                    XCTAssertEqual(corner, 0, "\(c.name) \(v.id) \(ink): 배경 투명")
+                    XCTAssertGreaterThan(maxAlpha, 200, "\(c.name) \(v.id) \(ink): 내용이 그려져야 함")
                     rendered += 1
 
                     if let outDir {
@@ -426,14 +438,14 @@ final class ShareSummaryTests: XCTestCase {
                         let renderer = ImageRenderer(content: preview)
                         renderer.scale = 2
                         if let png = renderer.uiImage?.pngData() {
-                            let name = "\(c.name)-\(v.letter)-\(ink.rawValue).png"
+                            let name = "\(c.name)-\(v.id)-\(ink.rawValue).png"
                             try png.write(to: URL(fileURLWithPath: outDir).appendingPathComponent(name))
                         }
                     }
                 }
             }
         }
-        XCTAssertEqual(rendered, (5 + 6 + 6 + 6 + 5 + 5 + 6) * 2)
+        XCTAssertEqual(rendered, cases.reduce(0) { $0 + ShareLayoutCatalog.layouts(for: $1.kind).count } * 2)
     }
 
     @MainActor
@@ -444,9 +456,9 @@ final class ShareSummaryTests: XCTestCase {
                                calories: 0, durationMinutes: 0)
         for kind in SharePeriodKind.allCases {
             let data: ShareLayoutData = kind == .run ? .run(b.runSummary(for: empty)) : .period(b.periodSummary(kind))
-            for v in ShareLayoutCatalog.variants(for: kind) {
-                XCTAssertNotNil(ShareExporter.image(ShareLayoutView(variant: v, data: data, context: ctx), ink: .black),
-                                "\(kind) \(v.letter)")
+            for v in ShareLayoutCatalog.layouts(for: kind) {
+                XCTAssertNotNil(ShareExporter.image(ShareLayoutView(layout: v, data: data, context: ctx), ink: .black),
+                                "\(kind) \(v.id)")
             }
         }
     }
@@ -479,8 +491,21 @@ final class ShareSummaryTests: XCTestCase {
             XCTAssertNotEqual(L(.shareSaveImage, lang), "shareSaveImage", "\(lang)")
         }
         XCTAssertEqual(L(.shareSaveImage, .korean), "이미지 저장")
-        XCTAssertFalse(ShareLayoutCatalog.isPro(.a))
-        XCTAssertTrue(ShareLayoutCatalog.isPro(.f))
+        for kind in SharePeriodKind.allCases {
+            let list = ShareLayoutCatalog.layouts(for: kind)
+            XCTAssertEqual(Set(list).count, list.count, "\(kind): 중복 없음")
+            XCTAssertFalse(ShareLayoutCatalog.isPro(list[0], in: kind))
+            XCTAssertFalse(ShareLayoutCatalog.isPro(list[1], in: kind))
+            XCTAssertTrue(ShareLayoutCatalog.isPro(list[2], in: kind))
+            if case .quiet = list[0] {} else { XCTFail("\(kind): Quiet 카드가 먼저") }
+            for layout in list { XCTAssertFalse(ShareLayoutCatalog.facts(layout, in: kind).isEmpty, "\(kind) \(layout.id)") }
+        }
+        XCTAssertEqual(ShareLayoutCatalog.layouts(for: .run).count, 11)
+        XCTAssertEqual(ShareLayoutCatalog.layouts(for: .week).count, 7)
+        XCTAssertEqual(ShareLayoutCatalog.layouts(for: .month).count, 16)
+        XCTAssertEqual(ShareLayoutCatalog.layouts(for: .quarter).count, 13)
+        XCTAssertEqual(ShareLayoutCatalog.layouts(for: .year).count, 15)
+        XCTAssertNotEqual(L(.shareLayoutsCountFmt, .korean), "shareLayoutsCountFmt")
     }
 
     // MARK: - 월별 목표 기록
@@ -542,4 +567,141 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertEqual(ShareFormat.shortDuration(minutes: 44.8), "45m")
         XCTAssertEqual(ShareFormat.shortDuration(minutes: 84 * 60 + 29), "84h29m")
     }
+
+    func testLegacyDashboardHistoryMigratesWithoutLosingUnitsOrKinds() throws {
+        let legacy = GoalHistory(baseline: MonthGoal(type: .distance, target: 62.1371, unit: .mile),
+            months: ["2026-03": MonthGoal(type: .calories, target: 5000, unit: .km)])
+        let history = SharedDataManager.migratedGoalHistory(try JSONEncoder().encode(legacy),
+            fallback: GoalHistoryEntry(month: "", type: .duration, value: 8))
+        let baseline = SharedDataManager.resolvedGoal(for: date(2025, 1, 1), history: history,
+            currentType: .duration, currentTarget: 8, unit: .km, calendar: cal)
+        XCTAssertEqual(baseline.type, .distance)
+        XCTAssertEqual(baseline.target, 100, accuracy: 0.001)
+        let later = SharedDataManager.resolvedGoal(for: date(2026, 4, 1), history: history,
+            currentType: .duration, currentTarget: 8, unit: .mile, calendar: cal)
+        XCTAssertEqual(later.type, .calories)
+        XCTAssertEqual(later.target, 5000)
+    }
+
+    func testShareArrayMigrationIsIdempotentAndFixesBaseline() throws {
+        let old = [GoalHistoryEntry(month: "2026-03", type: .distance, value: 100)]
+        let first = SharedDataManager.migratedGoalHistory(try JSONEncoder().encode(old),
+            fallback: GoalHistoryEntry(month: "", type: .distance, value: 150))
+        let second = SharedDataManager.migratedGoalHistory(try JSONEncoder().encode(first),
+            fallback: GoalHistoryEntry(month: "", type: .calories, value: 9999))
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(second.first?.value, 150)
+        XCTAssertEqual(second.last, old.first)
+    }
+
+    func testChangingCurrentGoalPreservesPastBaselineAndPhysicalDistance() throws {
+        let suite = "MotivationRunTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedDataManager(userDefaults: defaults)
+        store.saveGoal(type: .distance, target: 100, unit: .km)
+        store.saveGoal(type: .distance, target: 62.1371, unit: .mile)
+        let current = try XCTUnwrap(store.getGoalHistory().last)
+        XCTAssertEqual(current.value, 100, accuracy: 0.001)
+        store.saveGoal(type: .calories, target: 5000)
+        let history = store.getGoalHistory()
+        XCTAssertEqual(history.filter { $0.month == SharedDataManager.monthKey(Date()) }.count, 1)
+        let past = SharedDataManager.resolvedGoal(for: date(2020, 1, 1), history: history,
+            currentType: .calories, currentTarget: 5000, unit: .km, calendar: cal)
+        XCTAssertEqual(past.type, .distance)
+        XCTAssertEqual(past.target, 100)
+    }
+
+    func testExistingGoalBecomesBaselineBeforeFirstChange() throws {
+        let suite = "MotivationRunTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(GoalType.duration.rawValue, forKey: "goalType")
+        defaults.set(12.0, forKey: "goalTarget")
+        let store = SharedDataManager(userDefaults: defaults)
+        store.saveGoal(type: .calories, target: 5000)
+        XCTAssertEqual(store.getGoalHistory().first?.type, .duration)
+        XCTAssertEqual(store.getGoalHistory().first?.value, 12)
+    }
+
+    func testHistoricalGoalKindsApplyToRunAndYearShares() {
+        let history = [GoalHistoryEntry(month: "0000-00", type: .distance, value: 10),
+                       GoalHistoryEntry(month: "2026-07", type: .calories, value: 500)]
+        let runs = [run(2026, 3, 10, km: 12), run(2026, 8, 10, km: 1)]
+        let builder = ShareSummaryBuilder(sessions: runs, goalType: .duration, goalTarget: { _ in 99 },
+            distanceUnit: .km, now: date(2026, 10, 1), calendar: cal, monthlyGoal: {
+                SharedDataManager.resolvedGoal(for: $0, history: history, currentType: .duration,
+                    currentTarget: 99, unit: .km, calendar: self.cal)
+            })
+        XCTAssertEqual(builder.runSummary(for: runs[0]).monthGoal.type, .distance)
+        XCTAssertEqual(builder.runSummary(for: runs[0]).monthGoal.target, 10)
+        XCTAssertTrue(builder.runSummary(for: runs[0]).monthGoal.isMet)
+        let year = builder.periodSummary(.year)
+        XCTAssertEqual(year.monthGoals[7].progress.type, .calories)
+        XCTAssertEqual(year.monthGoals[7].progress.target, 500)
+    }
+
+    func testRunHeartRateBackwardCompatibilityAndRoundTrip() throws {
+        let json = """
+        {"id":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","date":0,"distanceKm":3.5,"calories":200,"durationMinutes":30}
+        """
+        var session = try JSONDecoder().decode(RunSession.self, from: Data(json.utf8))
+        XCTAssertNil(session.avgHeartRateBpm)
+        session.avgHeartRateBpm = 151
+        let decoded = try JSONDecoder().decode(RunSession.self, from: JSONEncoder().encode(session))
+        XCTAssertEqual(decoded.avgHeartRateBpm, 151)
+    }
+
+    func testExactGoalPercentDoesNotDropWhenDistanceUnitChanges() {
+        let totals = ShareTotals([run(2026, 10, 9, km: 8.1)])
+        for unit in [DistanceUnit.km, .mile] {
+            let goal = ShareGoalProgress.make(type: .distance, target: 30 * unit.conversionFromKm,
+                totals: totals, unit: unit)
+            XCTAssertEqual(goal.percent, 27)
+        }
+        XCTAssertEqual(ShareGoalProgress(type: .distance, target: 100, current: 99.99999).percent, 99)
+    }
+
+
+    func testQuietPaletteMaintainsReadableContrastInBothAppearances() {
+        func luminance(_ color: Color) -> Double {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
+            UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &alpha)
+            func linear(_ v: CGFloat) -> Double {
+                let c = Double(v)
+                return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        }
+        func contrast(_ a: Color, _ b: Color) -> Double {
+            let first = luminance(a), second = luminance(b)
+            return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+        }
+        for background in ThemeBackground.allCases {
+            for accent in ThemeAccent.allCases {
+                let t = ThemeTokens(background: background, accent: accent)
+                XCTAssertGreaterThanOrEqual(contrast(t.mainText, t.surface), 4.5)
+                XCTAssertGreaterThanOrEqual(contrast(t.subText, t.surface), 4.5)
+                XCTAssertGreaterThanOrEqual(contrast(t.accentColor, t.appBg), 4.5,
+                    "\(background) \(accent): selected text must stay readable")
+                XCTAssertGreaterThanOrEqual(contrast(t.accentForeground, t.accentColor), 4.5,
+                    "\(background) \(accent): calendar selection must stay readable")
+            }
+        }
+    }
+
+    func testApprovedQuietFontsAreBundledAndResolveWithoutSubstitution() throws {
+        for name in ["DMSans-9ptRegular", "BarlowCondensed-SemiBold", "BarlowCondensed-Bold",
+                     "IBMPlexMono-Regular", "IBMPlexMono-Medium"] {
+            let font = try XCTUnwrap(UIFont(name: name, size: 20), "Missing approved font: \(name)")
+            XCTAssertEqual(font.fontName, name)
+        }
+        let dm = AppFont.uiFont(.semiBold, size: 29)
+        XCTAssertTrue(dm.familyName.hasPrefix("DM Sans"))
+        let variation = try XCTUnwrap(dm.fontDescriptor.fontAttributes[
+            UIFontDescriptor.AttributeName(rawValue: "NSCTFontVariationAttribute")] as? [NSNumber: NSNumber])
+        XCTAssertEqual(variation[NSNumber(value: 0x77676874)]?.doubleValue, 600)
+        XCTAssertEqual(variation[NSNumber(value: 0x6F70737A)]?.doubleValue, 29)
+    }
+
 }

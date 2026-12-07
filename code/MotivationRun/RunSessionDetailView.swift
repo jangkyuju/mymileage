@@ -17,14 +17,17 @@ struct RunSessionDetailView: View {
     let appLanguage: AppLanguage
     let themeAccent: ThemeAccent
     let themeBackground: ThemeBackground
+    /// Back-link label — the screen this detail was opened from (defaults to the running log)
+    var backLabel: String? = nil
 
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.openShareForRun) private var openShareForRun
     @State private var difficulty: Double = 0.5
     @State private var diary: String = ""
     @FocusState private var isDiaryFocused: Bool
 
     private func t(_ key: LK) -> String { L(key, appLanguage) }
-    private var cAccent: Color { themeAccent.color }
+    private var cAccent: Color { themeBackground.isDark ? themeAccent.colorDark : themeAccent.color }
     private var cBg: Color { themeBackground.appBg }
     private var cCard: Color { themeBackground.cardBg }
     private var cText: Color { themeBackground.mainText }
@@ -47,16 +50,16 @@ struct RunSessionDetailView: View {
         let dist = session.distanceKm * distanceUnit.conversionFromKm
         guard dist > 0 else { return "-" }
         let totalSec = Int((session.durationMinutes / dist) * 60)
-        return "\(totalSec / 60)'\(String(format: "%02d", totalSec % 60))\""
+        return "\(totalSec / 60)′\(String(format: "%02d", totalSec % 60))″"
     }
 
     private var caloriesStr: String {
-        session.calories > 0 ? String(format: "%.0f", session.calories) : "-"
+        session.calories > 0 ? session.calories.formatted(.number.precision(.fractionLength(0)).locale(appLanguage.locale)) : "-"
     }
 
     private var dateStr: String {
         detailDateFormatter.locale = appLanguage.locale
-        detailDateFormatter.setLocalizedDateFormatFromTemplate("EEEdMMM")
+        detailDateFormatter.setLocalizedDateFormatFromTemplate("EEEdMMMM")
         return detailDateFormatter.string(from: session.date)
     }
 
@@ -74,224 +77,230 @@ struct RunSessionDetailView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                QuietPageHeader()
+                    .padding(.bottom, 17)
+                HStack {
+                    Button { dismiss() } label: {
+                        HStack(spacing: 6) {
+                            LucideIcon("chevron-left")
+                            Text(backLabel ?? t(.quietRunningLog)).font(AppFont.callout())
+                        }
+                        .foregroundStyle(cSub)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                    }
+                    Spacer()
+                    if openShareForRun != nil {
+                        Button { shareRun() } label: {
+                            LucideIcon("share-2")
+                                .foregroundStyle(cAccent).frame(width: 36, height: 36)
+                                .background(ThemeTokens(background: themeBackground, accent: themeAccent).accentSurfaceOnPaper, in: Circle())
+                        }
+                        .accessibilityLabel(t(.shareThisRunA11y))
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 22)
                 dateHeader
+                distanceHero
+                    .padding(.top, 19)
+                    .padding(.bottom, 13)
                 statsCard
+                sectionHead(t(.quietHowItFelt))
                 difficultyCard
+                sectionHead(t(.quietRunNotes))
                 notesCard
+                if openShareForRun != nil {
+                    Button { shareRun() } label: {
+                        HStack(spacing: 7) {
+                            LucideIcon("share-2", size: 16)
+                            Text(t(.shareThisRunA11y)).font(AppFont.face(.medium, size: 13))
+                        }
+                        .foregroundStyle(cAccent)
+                        .frame(maxWidth: .infinity)
+                        .padding(11)
+                        .background(ThemeTokens(background: themeBackground, accent: themeAccent).accentSurfaceOnPaper,
+                                    in: RoundedRectangle(cornerRadius: 13))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 19)
+                }
                 Color.clear.frame(height: 40)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.top, 8)
         }
         .background(cBg.ignoresSafeArea())
         .navigationTitle(t(.detailNavTitle))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .preferredColorScheme(themeBackground.colorScheme)
         .onAppear { loadJournal() }
         .onDisappear { saveJournal() }
         .toolbar {
-            if let openShareForRun {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        saveJournal()
-                        openShareForRun(session)
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(cAccent)
-                    }
-                    .accessibilityLabel(t(.shareThisRunA11y))
-                }
-            }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button(t(.doneButton)) {
                     isDiaryFocused = false
                 }
-                .font(.pretendard(.semiBold, size: 15))
+                .font(AppFont.face(.semiBold, size: 15))
                 .foregroundColor(cAccent)
             }
         }
     }
 
+    private func shareRun() {
+        saveJournal()
+        openShareForRun?(session)
+    }
+
+    private func sectionHead(_ title: String) -> some View {
+        Text(title)
+            .font(AppFont.face(.semiBold, size: 15))
+            .tracking(-0.3)
+            .foregroundColor(cText)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.top, 22)
+            .padding(.bottom, 12)
+    }
+
+    private var monthName: String {
+        detailDateFormatter.locale = appLanguage.locale
+        detailDateFormatter.setLocalizedDateFormatFromTemplate("LLLL")
+        return detailDateFormatter.string(from: session.date)
+    }
+
     // MARK: - Date Header
 
     private var dateHeader: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 0) {
+            EyebrowLabel(text: "\(String(format: t(.quietRunFmt), runNumber)) / \(monthName)", color: cSub, size: 12)
+                .padding(.bottom, 12)
             Text(dateStr)
-                .font(.pretendard(.bold, size: 18))
+                .font(AppFont.face(.semiBold, size: 26))
+                .tracking(-1)
                 .foregroundColor(cText)
-            Text("#\(runNumber)")
-                .font(.pretendard(.medium, size: 13))
+            Text("\(session.date.formatted(date: .omitted, time: .shortened)) · \(t(.quietRunningActivity))")
+                .font(AppFont.callout())
                 .foregroundColor(cSub)
+                .padding(.top, 5)
         }
-        .padding(.top, 4)
     }
 
     // MARK: - Stats Card (2×2 grid)
 
-    private var statsCard: some View {
-        let line = themeBackground.lineColor
-        return VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                statCell(value: durationStr, unit: "", label: t(.columnTime))
-                Rectangle().fill(line).frame(width: 1)
-                statCell(value: distanceStr, unit: distanceUnit.symbol, label: t(.dashboardTotalDistance))
+    private var distanceHero: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            EyebrowLabel(text: t(.dashboardTotalDistance), color: cSub)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(distanceStr).font(AppFont.number(size: 90)).fixedSize(horizontal: false, vertical: true).tracking(-1.6).lineLimit(1).minimumScaleFactor(0.6)
+                Text(distanceUnit.symbol).font(AppFont.scaled(.medium, size: 15, relativeTo: .callout)).foregroundStyle(cSub)
             }
-            Rectangle().fill(line).frame(height: 1)
-            HStack(spacing: 0) {
-                statCell(value: paceStr, unit: "/\(distanceUnit.symbol)", label: t(.dashboardAvgPace))
-                Rectangle().fill(line).frame(width: 1)
-                statCell(value: caloriesStr, unit: "kcal", label: t(.dashboardTotalCalories))
-            }
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(cCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(
-                            themeBackground.isDark ? Color.white.opacity(0.05) : Color(hex: "#0D1220").opacity(0.04),
-                            lineWidth: 1
-                        )
-                )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-    }
-
-    private func statCell(value: String, unit: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .lastTextBaseline, spacing: 3) {
-                Text(value)
-                    .font(.pretendard(.bold, size: 26))
-                    .foregroundColor(cText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if !unit.isEmpty {
-                    Text(unit)
-                        .font(.pretendard(.medium, size: 11))
-                        .foregroundColor(cSub)
-                }
-            }
-            Text(label)
-                .font(.pretendard(.medium, size: 11))
-                .foregroundColor(cSub)
+            .foregroundStyle(cText)
+            .frame(height: 85, alignment: .bottomLeading)
+            // 90pt Barlow 줄 높이가 85pt 틀보다 커서 위로 넘친다 — 목업 글자 위치로 내린다
+            .offset(y: 11.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 16)
+        .padding(20)
+        .background(ThemeTokens(background: themeBackground, accent: themeAccent).accentSurface,
+                    in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
+    }
+
+    private var statsCard: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) {
+            statCell(value: durationStr, unit: "", label: t(.dashboardTotalDuration), icon: "clock-3")
+            statCell(value: paceStr, unit: "/\(distanceUnit.symbol)", label: t(.dashboardAvgPace), icon: "gauge")
+            statCell(value: caloriesStr, unit: "kcal", label: t(.dashboardTotalCalories), icon: "flame")
+            statCell(value: session.avgHeartRateBpm.map { $0 > 0 ? String(Int($0.rounded())) : "–" } ?? "–",
+                     unit: "bpm", label: t(.quietAvgHeartRate), icon: "heart")
+        }
+    }
+
+    private func statCell(value: String, unit: String, label: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 12.3) {
+            HStack(spacing: 6) {
+                LucideIcon(icon, size: 14).foregroundStyle(cAccent)
+                Text(label).font(AppFont.caption()).foregroundStyle(cSub).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(value).font(AppFont.scaled(.medium, size: 23, relativeTo: .title)).tracking(-0.8).lineLimit(1).minimumScaleFactor(0.7)
+                if !unit.isEmpty { Text(unit).font(AppFont.caption()).foregroundStyle(cSub) }
+            }
+            .foregroundStyle(cText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 14)
+        .padding(.horizontal, 15)
+        .background(cCard, in: RoundedRectangle(cornerRadius: 16))
     }
 
     // MARK: - Difficulty Card
 
     private var difficultyCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(t(.journalDifficultyLabel))
-                .font(.pretendard(.semiBold, size: 14))
-                .foregroundColor(cText)
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
-                .padding(.bottom, 14)
-
-            if session.hkWorkoutID != nil {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Spacer()
-                        Text(difficultyLabel(difficulty))
-                            .font(.pretendard(.medium, size: 13))
-                            .foregroundColor(cAccent)
-                    }
-                    Slider(value: $difficulty, in: 0...1)
-                        .tint(cAccent)
-                    HStack {
-                        Text(t(.difficultyVeryEasy))
-                        Spacer()
-                        Text(t(.difficultyModerate))
-                        Spacer()
-                        Text(t(.difficultyVeryHard))
-                    }
-                    .font(.pretendard(.medium, size: 10))
-                    .foregroundColor(themeBackground.inkOff)
+            HStack {
+                Text(t(.quietEffortLevel)).font(AppFont.face(.medium, size: 13)).foregroundColor(cText)
+                Spacer()
+                if session.hkWorkoutID != nil {
+                    Text(difficultyLabel(difficulty)).font(AppFont.callout()).foregroundColor(cAccent)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+            }
+            .padding(.bottom, 14)
+            if session.hkWorkoutID != nil {
+                QuietSlider(value: $difficulty, accent: cAccent, track: themeBackground.lineColor,
+                            label: t(.quietEffortLevel), valueText: difficultyLabel(difficulty))
+                HStack {
+                    Text(t(.difficultyVeryEasy))
+                    Spacer()
+                    Text(t(.difficultyVeryHard))
+                }
+                .font(AppFont.caption())
+                .foregroundColor(cSub)
+                .padding(.top, 13.1)
             } else {
-                Text(t(.journalUnavailable))
-                    .font(.pretendard(.regular, size: 13))
-                    .foregroundColor(cSub)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
+                Text(t(.journalUnavailable)).font(AppFont.callout()).foregroundColor(cSub)
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(cCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(
-                            themeBackground.isDark ? Color.white.opacity(0.05) : Color(hex: "#0D1220").opacity(0.04),
-                            lineWidth: 1
-                        )
-                )
-        )
+        .padding(15)
+        .background(cCard, in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
     }
 
     // MARK: - Notes Card
 
     private var notesCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(t(.journalDiaryLabel))
-                .font(.pretendard(.semiBold, size: 14))
-                .foregroundColor(cText)
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
-                .padding(.bottom, 14)
-
+        Group {
             if session.hkWorkoutID != nil {
                 ZStack(alignment: .topLeading) {
                     if diary.isEmpty {
                         Text(t(.journalDiaryPlaceholder))
-                            .font(.pretendard(.regular, size: 14))
                             .foregroundColor(themeBackground.inkOff)
                             .padding(.top, 8)
-                            .padding(.leading, 4)
+                            .padding(.leading, 5)
                             .allowsHitTesting(false)
                     }
                     TextEditor(text: $diary)
-                        .font(.pretendard(.regular, size: 14))
                         .foregroundColor(cText)
-                        .frame(minHeight: 80)
+                        .lineSpacing(6)
+                        .frame(minHeight: 68)   // + 위아래 6 = 목업 상자 최소 80pt
                         .scrollContentBackground(.hidden)
                         .background(Color.clear)
                         .focused($isDiaryFocused)
                 }
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(themeBackground.cardSoft)
-                )
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+                .font(AppFont.body())
+                .padding(.vertical, 6)
+                .padding(.horizontal, 10)
             } else {
                 Text(t(.journalUnavailable))
-                    .font(.pretendard(.regular, size: 13))
+                    .font(AppFont.body())
                     .foregroundColor(cSub)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .topLeading)
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 15)
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(cCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(
-                            themeBackground.isDark ? Color.white.opacity(0.05) : Color(hex: "#0D1220").opacity(0.04),
-                            lineWidth: 1
-                        )
-                )
-        )
+        .background(cCard, in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
     }
 
     // MARK: - Persistence
@@ -309,5 +318,45 @@ struct RunSessionDetailView: View {
             RunJournalEntry(difficulty: difficulty, diary: diary, updatedAt: Date()),
             for: wid
         )
+    }
+}
+
+
+/// Range input styled like the mockup: thin rounded track, accent fill, small accent knob.
+struct QuietSlider: View {
+    @Binding var value: Double
+    let accent: Color
+    let track: Color
+    let label: String
+    let valueText: String
+
+    var body: some View {
+        GeometryReader { geo in
+            let knob: CGFloat = 16
+            let w = max(geo.size.width - knob, 1)
+            let x = CGFloat(min(max(value, 0), 1)) * w
+            ZStack(alignment: .leading) {
+                Capsule().fill(track).frame(height: 6)
+                    .overlay(Capsule().stroke(track.opacity(0.6), lineWidth: 0.5))
+                Capsule().fill(accent).frame(width: x + knob / 2, height: 6)
+                Circle().fill(accent).frame(width: knob, height: knob).offset(x: x)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                value = Double(min(max((g.location.x - knob / 2) / w, 0), 1))
+            })
+        }
+        .frame(height: 25)
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue(valueText)
+        .accessibilityAdjustableAction { dir in
+            switch dir {
+            case .increment: value = min(value + 0.1, 1)
+            case .decrement: value = max(value - 0.1, 0)
+            @unknown default: break
+            }
+        }
     }
 }

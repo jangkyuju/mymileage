@@ -21,29 +21,104 @@ enum ShareLayoutVariant: String, CaseIterable, Identifiable {
     var letter: String { rawValue.uppercased() }
 }
 
+/// 공유 탭의 레이아웃 하나: Quiet 카드 또는 기존 앱 레이아웃(A–F 중 남긴 것)
+enum ShareLayoutID: Hashable, Identifiable {
+    case quiet(QuietLayout)
+    case app(ShareLayoutVariant)
+
+    var id: String {
+        switch self {
+        case .quiet(let q): return q.rawValue
+        case .app(let v):   return "app-" + v.rawValue
+        }
+    }
+}
+
 enum ShareLayoutCatalog {
-    /// 각 단위의 A 레이아웃은 무료, B–F는 Pro (흰/검 글자색은 모두 무료)
-    static func isPro(_ variant: ShareLayoutVariant) -> Bool { variant != .a }
+    /// 단위마다 앞의 두 장은 무료, 나머지는 Pro (흰/검 글자색은 모두 무료)
+    static let freeCount = 2
 
-    static func variants(for kind: SharePeriodKind) -> [ShareLayoutVariant] {
+    /// Quiet 카드가 먼저, 그다음 기존 레이아웃
+    static func layouts(for kind: SharePeriodKind) -> [ShareLayoutID] {
         switch kind {
-        case .run, .quarter:       return [.a, .b, .c, .d, .e]
-        case .week, .month, .year: return [.a, .b, .c, .d, .e, .f]
+        case .run:
+            return [.r1, .r2, .r3, .r4, .r5, .r10, .r11, .r12].map(ShareLayoutID.quiet)
+                + [.b, .c, .e].map(ShareLayoutID.app)
+        case .week:
+            return [.w1, .w2, .w3, .w4, .w5, .w12].map(ShareLayoutID.quiet)
+                + [.d].map(ShareLayoutID.app)
+        case .month:
+            return [.m1, .m2, .m3, .m4, .m5, .m6, .m7, .m8, .m9, .m11, .m12].map(ShareLayoutID.quiet)
+                + [.b, .c, .d, .e, .f].map(ShareLayoutID.app)
+        case .quarter:
+            return [.q1, .q2, .q3, .q4, .q5, .q6, .q9, .q10, .q11, .q12].map(ShareLayoutID.quiet)
+                + [.c, .d, .e].map(ShareLayoutID.app)
+        case .year:
+            return [.y1, .y2, .y3, .y5, .y6, .y7, .y8, .y9, .y10, .y11, .y12].map(ShareLayoutID.quiet)
+                + [.b, .c, .d, .f].map(ShareLayoutID.app)
         }
     }
 
-    static func title(_ kind: SharePeriodKind, _ variant: ShareLayoutVariant) -> String {
-        let names: [String]
-        switch kind {
-        case .run:     names = ["Hero", "Strip", "Mini Ring", "Side Gauge", "Editorial"]
-        case .week:    names = ["Hero + Bars", "Split", "Compact", "Horizontal Bars", "Editorial", "Report"]
-        case .month:   names = ["Goal Hero", "Calendar", "Cumulative", "Goal Met", "Ring Compact", "Report"]
-        case .quarter: names = ["Month Lines", "Month Bars", "Fill Gauges", "Triple Rings", "In Progress"]
-        case .year:    names = ["Stack", "Split", "Heatmap", "Month Rows", "Editorial", "Report"]
-        }
-        let i = ShareLayoutVariant.allCases.firstIndex(of: variant) ?? 0
-        return i < names.count ? "\(variant.letter) · \(names[i])" : variant.letter
+    static func isPro(_ layout: ShareLayoutID, in kind: SharePeriodKind) -> Bool {
+        (layouts(for: kind).firstIndex(of: layout) ?? 0) >= freeCount
     }
+
+    static func name(_ layout: ShareLayoutID, in kind: SharePeriodKind) -> String {
+        info(layout, kind).name
+    }
+
+    /// 카드에 담긴 정보 ("Distance · Date")
+    static func facts(_ layout: ShareLayoutID, in kind: SharePeriodKind) -> String {
+        info(layout, kind).facts
+    }
+
+    private static func info(_ layout: ShareLayoutID, _ kind: SharePeriodKind) -> (name: String, facts: String) {
+        switch layout {
+        case .quiet(let q):
+            return quietInfo[q] ?? (q.rawValue, "")
+        case .app(let v):
+            return appInfo["\(kind.rawValue)-\(v.rawValue)"] ?? (v.letter, "")
+        }
+    }
+
+    private static let quietInfo: [QuietLayout: (name: String, facts: String)] = [
+        .r1: ("Distance", "Distance"), .r2: ("Dated", "Distance · Date"), .r3: ("Clock", "Time · Distance"),
+        .r4: ("Pace", "Pace"), .r5: ("Trio", "Distance · Time · Pace"), .r10: ("Morning", "Start time · Distance"),
+        .r11: ("Run no.", "Run count · Distance"), .r12: ("Toward goal", "Distance · Month goal"),
+        .w1: ("Total", "Distance"), .w2: ("Seven days", "Run days"), .w3: ("Total + days", "Distance · Run days"),
+        .w4: ("Daily bars", "Daily distance"), .w5: ("Ledger", "Daily distance · Total"), .w12: ("Month share", "Week · Month goal"),
+        .m1: ("Total", "Distance"), .m2: ("Month name", "Month · Distance"), .m3: ("Run days", "Run days"),
+        .m4: ("Calendar", "Run days · Distance"), .m5: ("Active days", "Days run"), .m6: ("Daily bars", "Daily distance"),
+        .m7: ("Weeks", "Weekly distance"), .m8: ("Goal ring", "Goal %"), .m9: ("Goal line", "Cumulative · Goal"),
+        .m11: ("Totals", "Distance · Runs · Time"), .m12: ("vs last month", "Distance · Last month"),
+        .q1: ("Total", "Distance"), .q2: ("Three months", "Monthly distance"), .q3: ("Goals hit", "Monthly goals"),
+        .q4: ("13 weeks", "Weekly distance"), .q5: ("Heatmap", "Run days"), .q6: ("Best month", "Best month · Distance"),
+        .q9: ("Climb", "Cumulative distance"), .q10: ("Longest", "Longest run"), .q11: ("Totals", "Distance · Runs · Time"),
+        .q12: ("vs last quarter", "Distance · Last quarter"),
+        .y1: ("Total", "Distance"), .y2: ("Months", "Monthly distance"), .y3: ("Year in dots", "Run days"),
+        .y5: ("Marathons", "Distance as marathons"), .y6: ("Best month", "Best month · Distance"), .y7: ("Longest", "Longest run"),
+        .y8: ("Active days", "Days run"), .y9: ("Climb", "Cumulative distance"), .y10: ("Ledger", "Monthly distance · Total"),
+        .y11: ("Totals", "Distance · Runs · Time"), .y12: ("vs last year", "Distance · Last year"),
+    ]
+
+    private static let appInfo: [String: (name: String, facts: String)] = [
+        "run-b": ("Strip", "Distance · Time · Pace"),
+        "run-c": ("Mini ring", "Distance · Month goal"),
+        "run-e": ("Editorial", "Distance · Time · Pace"),
+        "week-d": ("Horizontal bars", "Daily distance"),
+        "month-b": ("Calendar tiles", "Daily intensity"),
+        "month-c": ("Cumulative", "Cumulative · Goal"),
+        "month-d": ("Goal met", "Goal · Daily bars"),
+        "month-e": ("Ring compact", "Goal ring · Daily strip"),
+        "month-f": ("Report", "Daily bars · Average"),
+        "quarter-c": ("Fill gauges", "Monthly goals"),
+        "quarter-d": ("Triple rings", "Monthly goals"),
+        "quarter-e": ("In progress", "This month's goal"),
+        "year-b": ("Split", "Goal · Run days"),
+        "year-c": ("Heatmap", "Month × day"),
+        "year-d": ("Month rows", "Monthly distance"),
+        "year-f": ("Report", "Monthly bars · Average"),
+    ]
 }
 
 enum ShareLayoutData {
@@ -53,21 +128,26 @@ enum ShareLayoutData {
 
 /// 레이아웃 하나를 360×640 투명 카드로 그린다. 글자색은 environment(\.shareInk).
 struct ShareLayoutView: View {
-    let variant: ShareLayoutVariant
+    let layout: ShareLayoutID
     let data: ShareLayoutData
     let context: ShareLayoutContext
 
     var body: some View {
-        switch data {
-        case .run(let summary):
-            RunShareLayouts(variant: variant, s: summary, ctx: context)
-        case .period(let p):
-            switch p.kind {
-            case .week:    WeekShareLayouts(variant: variant, p: p, ctx: context)
-            case .month:   MonthShareLayouts(variant: variant, p: p, ctx: context)
-            case .quarter: QuarterShareLayouts(variant: variant, p: p, ctx: context)
-            case .year:    YearShareLayouts(variant: variant, p: p, ctx: context)
-            case .run:     EmptyView()
+        switch layout {
+        case .quiet(let q):
+            QuietShareLayoutView(layout: q, data: data, context: context)
+        case .app(let variant):
+            switch data {
+            case .run(let summary):
+                RunShareLayouts(variant: variant, s: summary, ctx: context)
+            case .period(let p):
+                switch p.kind {
+                case .week:    WeekShareLayouts(variant: variant, p: p, ctx: context)
+                case .month:   MonthShareLayouts(variant: variant, p: p, ctx: context)
+                case .quarter: QuarterShareLayouts(variant: variant, p: p, ctx: context)
+                case .year:    YearShareLayouts(variant: variant, p: p, ctx: context)
+                case .run:     EmptyView()
+                }
             }
         }
     }
@@ -116,18 +196,21 @@ struct ShareLayoutContext {
         case .duration: return "hr"
         }
     }
+    func forGoal(_ type: GoalType) -> ShareLayoutContext {
+        ShareLayoutContext(unit: unit, goalType: type, calendar: calendar)
+    }
     func goalNumber(_ v: Double) -> String {
         if goalType == .calories { return "\(Int(v.rounded()))" }
         return String(format: "%.1f", v)
     }
     func goalTargetText(_ p: ShareGoalProgress) -> String {
         let v = p.target
-        if goalType == .calories || v == v.rounded() { return "\(Int(v.rounded()))" }
+        if p.type == .calories || v == v.rounded() { return "\(Int(v.rounded()))" }
         return String(format: "%.1f", v)
     }
     /// "/ 115 km · 14%"
     func goalDetail(_ p: ShareGoalProgress) -> String {
-        "/ \(goalTargetText(p)) \(goalUnit) · \(p.percent)%"
+        "/ \(goalTargetText(p)) \(forGoal(p.type).goalUnit) · \(p.percent)%"
     }
 
     // 날짜 (카드 글자는 영어 고정)
@@ -215,51 +298,6 @@ struct ShareSplitRow: View {
         .font(ShareType.font(.semiBold, 12))
         .monospacedDigit()
         .foregroundColor(ink.fg)
-    }
-}
-
-/// 세로 목표 게이지 (개별 Run D) — 바닥부터 채움
-struct ShareVerticalGauge: View {
-    let fraction: Double
-    var width: CGFloat = 4
-    var height: CGFloat = 230
-    @Environment(\.shareInk) private var ink
-
-    var body: some View {
-        let w = px(width), h = px(height)
-        ZStack(alignment: .bottom) {
-            Rectangle().fill(ink.f4)
-            Rectangle().fill(ink.fg).frame(height: h * CGFloat(min(max(fraction, 0), 1)))
-        }
-        .frame(width: w, height: h)
-        .clipShape(RoundedRectangle(cornerRadius: w / 2))
-    }
-}
-
-/// 요일 막대 7칸 + 요일 글자 (오늘 진하게, 아직 안 온 날 흐리게)
-struct ShareWeekdayBars: View {
-    let p: PeriodShareSummary
-    let ctx: ShareLayoutContext
-    let height: CGFloat
-    let barWidth: CGFloat
-    var valueLabels: Bool = false
-    var letterSize: CGFloat = 9
-    var gap: CGFloat = 8
-
-    var body: some View {
-        let maxKm = max(p.days.map(\.distanceKm).max() ?? 0, 0.1)
-        let items = p.days.map {
-            ShareBarItem(value: $0.distanceKm, isFuture: $0.isFuture,
-                         valueLabel: $0.distanceKm > 0 ? ctx.distance($0.distanceKm) : "")
-        }
-        let current = Set(p.days.indices.filter { p.days[$0].isCurrent })
-        let future = Set(p.days.indices.filter { p.days[$0].isFuture })
-        VStack(spacing: px(gap)) {
-            ShareBarColumns(items: items, maxValue: maxKm, height: height, barWidth: barWidth,
-                            showsValueLabels: valueLabels)
-            ShareAxisLabels(labels: ShareLayoutContext.weekdayLetters.enumerated().map { ($0.offset, $0.element) },
-                            slotCount: 7, size: letterSize, emphasized: current, dimmed: future)
-        }
     }
 }
 
@@ -353,27 +391,8 @@ struct RunShareLayouts: View {
         switch variant {
         case .b: strip
         case .c: miniRing
-        case .d: sideGauge
         case .e: editorial
-        default: hero
-        }
-    }
-
-    private var timePace: some View {
-        ShareStatRow(stats: [ShareStat(value: time, label: "Time"),
-                             ShareStat(value: pace, suffix: ctx.paceSuffix, label: "Avg pace")])
-    }
-
-    // A · Hero — 거리가 주인공, 아래 월 목표
-    private var hero: some View {
-        ShareCard {
-            VStack(alignment: .leading, spacing: 0) {
-                ShareLabel(text: dateLabel)
-                ShareHero(value: dist, unit: ctx.unitSymbol, size: 70, unitSize: 20).padding(.top, px(16))
-                timePace.padding(.top, px(24))
-                ShareGoalBlock(label: goalLabel, progress: s.monthGoal, ctx: ctx).padding(.top, px(26))
-                ShareLabel(text: plusRun + " this run").padding(.top, px(9))
-            }
+        default: EmptyView()
         }
     }
 
@@ -394,55 +413,19 @@ struct RunShareLayouts: View {
         }
     }
 
-    // C · Mini Ring — 날짜 + 작은 목표 링
+    // C · Mini Ring — 거리 + 월 목표 링만
     private var miniRing: some View {
         ShareCard {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center) {
-                    ShareCornerText(top: ctx.format(s.session.date, "EEE"), bottom: ctx.format(s.session.date, "dd.MM.yyyy"))
-                    Spacer(minLength: px(8))
-                    HStack(spacing: px(12)) {
-                        VStack(alignment: .trailing, spacing: px(3)) {
-                            ShareLabel(text: goalLabel)
-                            (Text(ctx.goalNumber(s.monthGoal.current)).font(ShareType.font(.semiBold, 10)).foregroundColor(ink.fg)
-                             + Text(" / \(ctx.goalTargetText(s.monthGoal)) \(ctx.goalUnit)").font(ShareType.font(.light, 10)).foregroundColor(ink.f2))
-                                .fixedSize()
-                        }
-                        ZStack {
-                            ShareRing(fraction: s.monthGoal.fraction, diameter: 64, lineWidth: 4)
-                            Text("\(s.monthGoal.percent)%")
-                                .font(ShareType.font(.extraBold, 15))
-                                .tracking(ShareType.tracking(-0.03, 15))
-                                .foregroundColor(ink.fg)
-                        }
-                    }
+                ZStack {
+                    ShareRing(fraction: s.monthGoal.fraction, diameter: 64, lineWidth: 4)
+                    Text("\(s.monthGoal.percent)%")
+                        .font(ShareType.font(.extraBold, 15))
+                        .tracking(ShareType.tracking(-0.03, 15))
+                        .foregroundColor(ink.fg)
                 }
                 ShareHero(value: dist, unit: ctx.unitSymbol, size: 73, unitSize: 20).padding(.top, px(26))
-                timePace.padding(.top, px(24))
             }
-        }
-    }
-
-    // D · Side Gauge — 왼쪽 세로 게이지 = 월 목표
-    private var sideGauge: some View {
-        ShareCard {
-            HStack(alignment: .top, spacing: px(18)) {
-                ShareVerticalGauge(fraction: s.monthGoal.fraction)
-                VStack(alignment: .leading, spacing: 0) {
-                    ShareLabel(text: goalLabel)
-                    (Text("\(s.monthGoal.percent)% ").font(ShareType.font(.extraBold, 22)).foregroundColor(ink.fg)
-                     + Text("· \(ctx.goalNumber(s.monthGoal.current)) / \(ctx.goalTargetText(s.monthGoal)) \(ctx.goalUnit)")
-                        .font(ShareType.font(.light, 13)).foregroundColor(ink.f2))
-                        .fixedSize()
-                        .padding(.top, px(6))
-                    ShareLabel(text: plusRun + " this run").padding(.top, px(6))
-                    Spacer(minLength: px(16))
-                    ShareLabel(text: dateLabel)
-                    ShareHero(value: dist, unit: ctx.unitSymbol, size: 56, unitSize: 15).padding(.top, px(14))
-                    timePace.padding(.top, px(20))
-                }
-            }
-            .frame(height: px(230))
         }
     }
 
@@ -484,62 +467,13 @@ struct WeekShareLayouts: View {
 
     var body: some View {
         switch variant {
-        case .b: split
-        case .c: compact
         case .d: horizontal
-        case .e: editorial
-        case .f: report
-        default: heroBars
+        default: EmptyView()
         }
     }
 
     @ViewBuilder private var goalBlock: some View {
         if let goal { ShareGoalBlock(label: goalLabel, progress: goal.progress, ctx: ctx) }
-    }
-
-    // A · Hero + Bars
-    private var heroBars: some View {
-        ShareCard {
-            VStack(alignment: .leading, spacing: 0) {
-                ShareLabel(text: rangeLabel)
-                ShareHero(value: hero, unit: ctx.unitSymbol, size: 59, unitSize: 17).padding(.top, px(14))
-                stats.padding(.top, px(20))
-                ShareWeekdayBars(p: p, ctx: ctx, height: 72, barWidth: 16, valueLabels: true).padding(.top, px(20))
-                goalBlock.padding(.top, px(20))
-            }
-        }
-    }
-
-    // B · Split — 숫자는 위, 막대·목표는 아래
-    private var split: some View {
-        ShareCard(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 0) {
-                ShareLabel(text: rangeLabel)
-                ShareHero(value: hero, unit: ctx.unitSymbol, size: 45, unitSize: 14).padding(.top, px(14))
-                stats.padding(.top, px(18))
-                Spacer(minLength: px(16))
-                ShareWeekdayBars(p: p, ctx: ctx, height: 110, barWidth: 18, valueLabels: true)
-                goalBlock.padding(.top, px(20))
-            }
-        }
-    }
-
-    // C · Compact — 숫자 옆 작은 요일 막대
-    private var compact: some View {
-        ShareCard {
-            VStack(alignment: .leading, spacing: 0) {
-                ShareLabel(text: rangeLabel)
-                HStack(alignment: .bottom) {
-                    ShareHero(value: hero, unit: ctx.unitSymbol, size: 41, unitSize: 13)
-                    Spacer(minLength: px(8))
-                    ShareWeekdayBars(p: p, ctx: ctx, height: 40, barWidth: 8, letterSize: 7.5, gap: 5)
-                        .frame(width: px(112))
-                }
-                .padding(.top, px(12))
-                ShareStatRow(stats: ctx.periodStats(p.totals), gap: 18).padding(.top, px(16))
-                goalBlock.padding(.top, px(16))
-            }
-        }
     }
 
     // D · Horizontal Bars — 요일을 가로 막대로
@@ -566,39 +500,6 @@ struct WeekShareLayouts: View {
         }
     }
 
-    // E · Editorial — 아웃라인 숫자 + 모서리 기간·횟수
-    private var editorial: some View {
-        var iso = Calendar(identifier: .iso8601)
-        iso.timeZone = ctx.calendar.timeZone // 사용자 시간대 기준 주 번호
-        let week = iso.component(.weekOfYear, from: p.interval.start)
-        return ShareCard(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    ShareCornerText(top: "Week \(week)", bottom: rangeShort)
-                    Spacer()
-                    ShareCornerText(top: "Runs", bottom: String(format: "%02d", p.totals.runs), alignment: .trailing)
-                }
-                Spacer(minLength: px(16))
-                ShareLabel(text: ctx.unitWord)
-                ShareOutlineText(text: hero, size: 87).padding(.top, px(14))
-                ShareRule().padding(.top, px(20))
-                ShareSplitRow(left: ShareFormat.shortDuration(minutes: p.totals.durationMinutes),
-                              right: ctx.pace(p.totals) + " " + ctx.paceSuffix).padding(.top, px(12))
-                ShareWeekdayBars(p: p, ctx: ctx, height: 34, barWidth: 4, letterSize: 8, gap: 6).padding(.top, px(18))
-                goalBlock.padding(.top, px(20))
-            }
-        }
-    }
-
-    // F · Report
-    private var report: some View {
-        ShareReportLayout(header: ctx.format(p.interval.start, "MMM d") + " – " + ctx.format(ctx.lastMoment(p), "MMM d, yyyy"),
-                          totals: p.totals, ctx: ctx,
-                          valuesKm: p.days.map(\.distanceKm),
-                          averageKm: p.totals.avgDistancePerRunKm,
-                          xLabels: ShareLayoutContext.weekdayLetters.enumerated().map { ($0.offset, $0.element) },
-                          barWidth: 16)
-    }
 }
 
 /// 가로 막대 한 줄: 라벨 · 막대 · 값 (주간 D, 연간 D)
@@ -608,6 +509,7 @@ struct ShareHBarRow: View {
     var labelSize: CGFloat = 8
     let fraction: Double
     let value: String
+    var valueWidth: CGFloat = 30
     var isFuture: Bool = false
     var labelColor: Color? = nil
     var barHeight: CGFloat = 5
@@ -634,7 +536,9 @@ struct ShareHBarRow: View {
                 .font(ShareType.font(.bold, 10))
                 .monospacedDigit()
                 .foregroundColor(ink.fg)
-                .frame(width: px(30), alignment: .trailing)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: px(valueWidth), alignment: .trailing)
         }
         .frame(height: px(rowHeight))
         .opacity(isFuture ? 0.5 : 1)

@@ -27,7 +27,7 @@ class HealthKitService {
     #if targetEnvironment(simulator)
     // (daysAgo, distKm, durationMin, kcal)
     private static let mockRunData: [(Int, Double, Double, Double)] = [
-        (1,  5.2,  28, 320), (3,  8.1,  46, 490), (6,  3.5,  20, 210),
+        (1,  5.2,  28, 320), (1,  3.0,  17, 185), (3,  8.1,  46, 490), (6,  3.5,  20, 210),
         (9,  10.0, 58, 610), (12, 6.4,  36, 385),
         (15, 7.2,  41, 430), (18, 4.8,  27, 290), (20, 9.5,  54, 570),
         (23, 5.0,  29, 305), (25, 12.0, 68, 720), (28, 6.7,  38, 400),
@@ -45,7 +45,8 @@ class HealthKitService {
             return RunSession(
                 id: UUID(), hkWorkoutID: UUID(),
                 date: date, distanceKm: distKm,
-                calories: kcal, durationMinutes: durationMin
+                calories: kcal, durationMinutes: durationMin,
+                avgHeartRateBpm: 138 + Double(Int(distKm * 10) % 25)
             )
         }
     }
@@ -118,7 +119,8 @@ class HealthKitService {
             totalSteps: nil, avgHeartRateBpm: nil
         )
         SharedDataManager.shared.saveMonthlyStats(stats)
-        DispatchQueue.main.async { completion(true) }
+        // 실기기 HealthKit 쿼리 지연을 흉내 — 동기화 배너·당겨서 새로고침 확인용
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { completion(true) }
         #else
         guard isAvailable() else { completion(false); return }
 
@@ -175,7 +177,8 @@ class HealthKitService {
                 totalDurationSec += workout.duration
 
                 totalSteps += self.stepCount(from: workout)
-                if let hr = self.avgHeartRate(from: workout) {
+                let hr = self.avgHeartRate(from: workout)
+                if let hr {
                     heartRateSum += hr
                     heartRateCount += 1
                 }
@@ -186,7 +189,8 @@ class HealthKitService {
                     date: workout.startDate,
                     distanceKm: distanceM / 1000,
                     calories: kcal,
-                    durationMinutes: durationMin
+                    durationMinutes: durationMin,
+                    avgHeartRateBpm: hr
                 ))
             }
 
@@ -253,7 +257,8 @@ class HealthKitService {
                     date: workout.startDate,
                     distanceKm: self.distanceMeters(from: workout) / 1000,
                     calories: self.energyKcal(from: workout),
-                    durationMinutes: workout.duration / 60
+                    durationMinutes: workout.duration / 60,
+                    avgHeartRateBpm: self.avgHeartRate(from: workout)
                 )
             }
 

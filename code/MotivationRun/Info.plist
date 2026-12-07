@@ -12,6 +12,11 @@
 	<false/>
 	<key>UIAppFonts</key>
 	<array>
+		<string>DMSans-Variable.ttf</string>
+		<string>BarlowCondensed-SemiBold.ttf</string>
+		<string>BarlowCondensed-Bold.ttf</string>
+		<string>IBMPlexMono-Regular.ttf</string>
+		<string>IBMPlexMono-Medium.ttf</string>
 		<string>Pretendard-Light.otf</string>
 		<string>Pretendard-Regular.otf</string>
 		<string>Pretendard-Medium.otf</string>

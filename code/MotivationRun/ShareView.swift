@@ -87,13 +87,14 @@ struct ShareView: View {
     /// 렌더링된 1080×1920 투명 PNG를 저장한다. 기본: 사진 앱 (SharePhotoSaver)
     var onSave: (Data) async -> ShareSaveResult = { await SharePhotoSaver.save(png: $0) }
 
-    @State private var kind: SharePeriodKind = .week
+    @State private var kind: SharePeriodKind = .month
     @State private var offsets: [SharePeriodKind: Int] = [:]
-    @State private var variants: [SharePeriodKind: ShareLayoutVariant] = [:]
+    /// 미리보기 시트에 띄운 레이아웃
+    @State private var selected: ShareLayoutID? = nil
     /// 고른 러닝 (nil = 가장 최근). 목록 위치가 아니라 러닝 자체를 기억한다 —
     /// 새 러닝이 동기화돼 목록이 밀려도 보고 있던 카드가 바뀌지 않게.
     @State private var pickedRun: RunSession? = nil
-    @State private var ink: ShareInk = .white
+    @State private var ink: ShareInk = .black
     @State private var isSaving = false
     @State private var toast: ShareToastMessage? = nil
     /// 목록에서 못 찾은 러닝(다른 화면에서 받은 기록)은 그대로 보여준다
@@ -119,8 +120,7 @@ struct ShareView: View {
             return f
         }.string(from: date)
     }
-    private func isLocked(_ v: ShareLayoutVariant) -> Bool { !isPro && ShareLayoutCatalog.isPro(v) }
-    private var currentVariant: ShareLayoutVariant { variants[kind] ?? .a }
+    private func isLocked(_ layout: ShareLayoutID) -> Bool { !isPro && ShareLayoutCatalog.isPro(layout, in: kind) }
 
     // MARK: Data
 
@@ -132,10 +132,20 @@ struct ShareView: View {
                                                              currentType: goalType, currentTarget: goalTarget,
                                                              unit: distanceUnit)
                             },
-                            distanceUnit: distanceUnit)
+                            distanceUnit: distanceUnit,
+                            monthlyGoal: { month in
+                                SharedDataManager.resolvedGoal(for: month, history: goalHistory,
+                                    currentType: goalType, currentTarget: goalTarget, unit: distanceUnit)
+                            })
     }
     private var context: ShareLayoutContext {
-        ShareLayoutContext(unit: distanceUnit, goalType: goalType)
+        let type: GoalType
+        switch layoutData {
+        case .run(let run): type = run.monthGoal.type
+        case .period(let period): type = period.monthGoals.first?.progress.type ?? goalType
+        case nil: type = goalType
+        }
+        return ShareLayoutContext(unit: distanceUnit, goalType: type)
     }
     /// 최신순
     private var runsNewestFirst: [RunSession] { sessions.sorted { $0.date > $1.date } }
@@ -165,11 +175,7 @@ struct ShareView: View {
         return .period(builder.periodSummary(kind, offset: offset))
     }
 
-    private var variantList: [ShareLayoutVariant] { ShareLayoutCatalog.variants(for: kind) }
-    private var variantBinding: Binding<ShareLayoutVariant> {
-        Binding(get: { variants[kind] ?? .a },
-                set: { variants[kind] = $0 })
-    }
+    private var layoutList: [ShareLayoutID] { ShareLayoutCatalog.layouts(for: kind) }
 
     // MARK: Body
 
@@ -178,27 +184,38 @@ struct ShareView: View {
             ZStack(alignment: .bottom) {
                 tokens.appBg.ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    kindTabs
-                        .padding(.horizontal, 20)
-                    periodNavigator
-                        .padding(.horizontal, 20)
-                        .padding(.top, 14)
+                GeometryReader { geometry in
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            QuietPageHeader(title: t(.quietShareTitle), titleSize: 27)
+                                .padding(.horizontal, 20)
+                                .padding(.bottom, 10.4)
+                            kindTabs
+                                .padding(.horizontal, 20)
+                            periodNavigator
+                                .padding(.horizontal, 20)
+                                .padding(.top, 6)
 
-                    if let data = layoutData {
-                        preview(data)
-                            .padding(.top, 12)
-                        pageDots
-                            .padding(.top, 12)
-                        Spacer(minLength: 12)
-                        actionBar(data)
-                            .padding(.horizontal, 20)
-                    } else {
-                        emptyState
-                        Spacer(minLength: 12)
+                            if let data = layoutData {
+                                gridHeader
+                                    .padding(.horizontal, 20)
+                                    .padding(.top, 4)
+                                    .padding(.bottom, 14)
+                                layoutGrid(data, width: geometry.size.width - 40)
+                                    .padding(.horizontal, 20)
+                                Text(t(.quietShareCaption))
+                                    .font(AppFont.face(.regular, size: 11))
+                                    .foregroundColor(tokens.subText)
+                                    .padding(.top, 22)
+                            } else {
+                                emptyState
+                                Spacer(minLength: 12)
+                            }
+                        }
+                        .padding(.top, 4)
+                        .padding(.bottom, tabBarHeight + 8)
                     }
                 }
-                .padding(.bottom, tabBarHeight + 8)
 
                 if let toast {
                     toastView(toast)
@@ -207,10 +224,19 @@ struct ShareView: View {
                 }
             }
             .navigationTitle(t(.shareTitle))
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
         }
         .preferredColorScheme(themeBackground.colorScheme)
         .onChange(of: runRequest?.id) { applyRunRequest() }
+        .onChange(of: kind) { selected = nil }
+        .sheet(item: $selected) { layout in
+            previewSheet(layout)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(tokens.appBg)
+                .preferredColorScheme(themeBackground.colorScheme)
+        }
     }
 
     /// 러닝 상세 → 공유: Run 탭으로 바꾸고 그 러닝을 고른다.
@@ -230,25 +256,22 @@ struct ShareView: View {
     // MARK: Tabs (Run / Week / Month / Quarter / Year)
 
     private var kindTabs: some View {
-        HStack(spacing: 0) {
-            ForEach(SharePeriodKind.allCases) { k in
+        HStack(spacing: 4) {
+            ForEach(Array(SharePeriodKind.allCases.enumerated()), id: \.element) { i, k in
+                if i > 0 { Spacer(minLength: 0) }
                 let on = k == kind
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { kind = k }
                     toast = nil
                 } label: {
                     Text(kindTitle(k))
-                        .font(.pretendard(on ? .bold : .semiBold, size: 14))
+                        .font(AppFont.face(on ? .bold : .regular, size: 12))
                         .foregroundColor(on ? tokens.mainText : tokens.subText)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 10)
-                        .padding(.bottom, 12)
+                        .fixedSize()
+                        .frame(minHeight: 34)
+                        .padding(.bottom, 2)
                         .overlay(alignment: .bottom) {
-                            if on {
-                                Capsule().fill(accent)
-                                    .frame(height: 3)
-                                    .padding(.horizontal, 8)
-                            }
+                            if on { Rectangle().fill(accent).frame(height: 2) }
                         }
                         .contentShape(Rectangle())
                 }
@@ -256,6 +279,7 @@ struct ShareView: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        .padding(.bottom, 1)
         .overlay(alignment: .bottom) {
             Rectangle().fill(tokens.line).frame(height: 1)
         }
@@ -274,19 +298,14 @@ struct ShareView: View {
     // MARK: Period navigator (‹ title ›)
 
     private var periodNavigator: some View {
-        HStack {
+        HStack(spacing: 0) {
             navButton(systemName: "chevron.left", enabled: canGoBack, label: t(.sharePrevious)) { step(-1) }
             Spacer()
-            VStack(spacing: 2) {
-                Text(navTitle)
-                    .font(.pretendard(.bold, size: 17))
-                    .foregroundColor(tokens.mainText)
-                Text(navSubtitle)
-                    .font(.pretendard(.regular, size: 12))
-                    .foregroundColor(tokens.subText)
-            }
-            .lineLimit(1)
-            .accessibilityElement(children: .combine)
+            Text(navTitle)
+                .font(AppFont.face(.medium, size: 14))
+                .foregroundColor(tokens.mainText)
+                .lineLimit(1)
+                .accessibilityLabel(navTitle + ", " + navSubtitle)
             Spacer()
             navButton(systemName: "chevron.right", enabled: canGoForward, label: t(.shareNext)) { step(1) }
         }
@@ -294,11 +313,11 @@ struct ShareView: View {
 
     private func navButton(systemName: String, enabled: Bool, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(enabled ? tokens.mainText : tokens.subText.opacity(0.4))
-                .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tokens.surface))
+            LucideIcon(systemName == "chevron.left" ? "chevron-left" : "chevron-right", size: 17)
+                .foregroundColor(tokens.mainText)
+                .opacity(enabled ? 1 : 0.35)
+                .frame(width: 24, height: 36, alignment: systemName == "chevron.left" ? .leading : .trailing)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -385,175 +404,194 @@ struct ShareView: View {
         }
     }
 
-    // MARK: Preview (paged layouts on checkerboard)
+    // MARK: Grid (2 columns, scroll down)
 
-    private static let previewWidth: CGFloat = 210
-    private static var previewScale: CGFloat { previewWidth / ShareCanvas.size.width }
-    private static var previewHeight: CGFloat { ShareCanvas.size.height * previewScale }
-
-    private func preview(_ data: ShareLayoutData) -> some View {
-        TabView(selection: variantBinding) {
-            ForEach(variantList) { v in
-                previewCard(v, data: data)
-                    .tag(v)
-                    .accessibilityLabel(kindTitle(kind) + " · " + String(format: t(.shareLayoutA11yFmt), ShareLayoutCatalog.title(kind, v)))
-            }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .frame(height: Self.previewHeight + 28) // 그림자 여유
-        .id(kind) // 탭이 바뀌면 페이지 목록을 새로 만든다
-    }
-
-    private func previewCard(_ v: ShareLayoutVariant, data: ShareLayoutData) -> some View {
-        ZStack {
-            ShareCheckerboard(ink: ink)
-            ShareLayoutView(variant: v, data: data, context: context)
-                .environment(\.shareInk, ink)
-        }
-        .frame(width: ShareCanvas.size.width, height: ShareCanvas.size.height)
-        .scaleEffect(Self.previewScale)
-        .frame(width: Self.previewWidth, height: Self.previewHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(alignment: .topTrailing) {
-            if isLocked(v) {
-                HStack(spacing: 4) {
-                    Image(systemName: "lock.fill").font(.system(size: 10, weight: .bold))
-                    Text("PRO").font(.pretendard(.bold, size: 10))
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color.black.opacity(0.6)))
-                .padding(8)
-            }
-        }
-        .shadow(color: .black.opacity(0.22), radius: 14, y: 10)
-        .allowsHitTesting(false)
-    }
-
-    private var pageDots: some View {
-        VStack(spacing: 6) {
-            dots
-            Text(isLocked(currentVariant) ? t(.shareProLayoutNote) : " ")
-                .font(.pretendard(.medium, size: 12))
+    private var gridHeader: some View {
+        HStack {
+            Text(String(format: t(.shareLayoutsCountFmt), layoutList.count, ShareLayoutCatalog.freeCount))
+                .font(AppFont.face(.regular, size: 12))
                 .foregroundColor(tokens.subText)
+            Spacer(minLength: 8)
+            inkPicker
         }
     }
 
-    private var dots: some View {
-        let selected = variants[kind] ?? .a
-        return HStack(spacing: 0) {
-            ForEach(variantList) { v in
-                let on = v == selected
+    private func layoutGrid(_ data: ShareLayoutData, width: CGFloat) -> some View {
+        let tileWidth = max((width - 12) / 2, 0)
+        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top),
+                                   GridItem(.flexible(), spacing: 12, alignment: .top)],
+                         spacing: 20) {
+            ForEach(layoutList) { layout in
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { variants[kind] = v }
+                    toast = nil
+                    selected = layout
                 } label: {
-                    Capsule()
-                        .fill(on ? accent : tokens.subText.opacity(0.35))
-                        .frame(width: on ? 16 : 6, height: 6)
-                        .animation(.easeInOut(duration: 0.15), value: on)
-                        .frame(width: 26, height: 36) // 손가락으로 누르기 쉬운 크기
-                        .contentShape(Rectangle())
+                    VStack(alignment: .leading, spacing: 8) {
+                        layoutCard(layout, data: data, width: tileWidth, corner: 16, cell: 6)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(ShareLayoutCatalog.name(layout, in: kind))
+                                .font(AppFont.face(.medium, size: 13))
+                                .tracking(-0.2)
+                                .foregroundColor(tokens.mainText)
+                                .lineLimit(1)
+                            Text(ShareLayoutCatalog.facts(layout, in: kind).uppercased())
+                                .font(AppFont.mono(size: 9.5))
+                                .tracking(0.5)
+                                .foregroundColor(tokens.subText)
+                                .lineLimit(2)
+                        }
+                        .padding(.horizontal, 2)
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(String(format: t(.sharePreviewA11yFmt), ShareLayoutCatalog.name(layout, in: kind))
+                                    + (isLocked(layout) ? " · Pro" : ""))
             }
         }
-        .frame(height: 36)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAdjustableAction { direction in
-            let list = variantList
-            guard let i = list.firstIndex(of: selected) else { return }
-            switch direction {
-            case .increment: if i + 1 < list.count { variants[kind] = list[i + 1] }
-            case .decrement: if i > 0 { variants[kind] = list[i - 1] }
-            @unknown default: break
-            }
-        }
-        .accessibilityLabel(String(format: t(.shareLayoutA11yFmt), ShareLayoutCatalog.title(kind, selected)))
-        .accessibilityValue(String(format: t(.sharePositionFmt), (variantList.firstIndex(of: selected) ?? 0) + 1, variantList.count))
     }
 
-    // MARK: Action bar (Text color + Save image)
+    /// 체크무늬 위 카드 (투명 PNG 미리보기)
+    private func layoutCard(_ layout: ShareLayoutID, data: ShareLayoutData, width: CGFloat,
+                            corner: CGFloat, cell: CGFloat) -> some View {
+        let height = width * 16 / 9
+        return ZStack {
+            ShareCheckerboard(ink: ink, cell: cell)
+            ShareLayoutView(layout: layout, data: data, context: context)
+                .environment(\.shareInk, ink)
+                .frame(width: ShareCanvas.size.width, height: ShareCanvas.size.height)
+                .scaleEffect(width / ShareCanvas.size.width)
+                .frame(width: width, height: height)
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            if isLocked(layout) {
+                Text("PRO")
+                    .font(AppFont.mono(size: 9, medium: true))
+                    .tracking(0.6)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(red: 0x20 / 255, green: 0x26 / 255, blue: 0x2B / 255)))
+                    .padding(8)
+            }
+        }
+        .accessibilityHidden(true)
+    }
 
-    private func actionBar(_ data: ShareLayoutData) -> some View {
-        HStack(alignment: .bottom, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(t(.shareTextColor))
-                    .font(.pretendard(.semiBold, size: 12))
-                    .foregroundColor(tokens.subText)
-                inkPicker
-            }
-            let locked = isLocked(currentVariant)
-            Button {
-                if locked { unlock() } else { save(data) }
-            } label: {
-                HStack(spacing: 8) {
-                    if isSaving {
-                        ProgressView().tint(.white)
-                    } else {
-                        Image(systemName: locked ? "lock.fill" : "arrow.down.to.line")
-                            .font(.system(size: 16, weight: .bold))
+    // MARK: Preview sheet (big card + ink + save)
+
+    private func previewSheet(_ layout: ShareLayoutID) -> some View {
+        let locked = isLocked(layout)
+        return ZStack(alignment: .bottom) {
+            VStack(spacing: 14) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(ShareLayoutCatalog.name(layout, in: kind))
+                            .font(AppFont.face(.semiBold, size: 17))
+                            .tracking(-0.4)
+                            .foregroundColor(tokens.mainText)
+                        Text(ShareLayoutCatalog.facts(layout, in: kind).uppercased())
+                            .font(AppFont.mono(size: 10))
+                            .tracking(0.6)
+                            .foregroundColor(tokens.subText)
                     }
-                    Text(locked ? t(.shareUnlockPro) : t(.shareSaveImage))
-                        .font(.pretendard(.bold, size: 15))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 8)
+                    Button {
+                        selected = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(tokens.mainText)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(tokens.surface))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(t(.shareClosePreview))
                 }
-                .foregroundColor(.white)
-                .frame(width: 158, height: 46)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(accent))
+                if let data = layoutData {
+                    layoutCard(layout, data: data, width: 262, corner: 18, cell: 9)
+                        .accessibilityElement()
+                        .accessibilityLabel(ShareLayoutCatalog.name(layout, in: kind))
+                    HStack(spacing: 8) {
+                        inkPicker
+                        Spacer(minLength: 0)
+                        Button {
+                            if locked { unlock() } else { save(data, layout: layout) }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isSaving {
+                                    ProgressView().tint(tokens.appBg).frame(width: 16, height: 16)
+                                } else {
+                                    LucideIcon(locked ? "lock-keyhole" : "arrow-down-to-line", size: 16)
+                                }
+                                Text(locked ? t(.shareUnlockPro) : t(.shareSaveImage))
+                                    .font(AppFont.face(.medium, size: 14))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            .foregroundColor(tokens.appBg)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 13)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tokens.mainText))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSaving)
+                    }
+                    Text(locked ? t(.quietShareProCaption) : t(.quietShareCaption))
+                        .font(AppFont.face(.regular, size: 11))
+                        .foregroundColor(tokens.subText)
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .disabled(isSaving)
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+
+            if let toast {
+                toastView(toast)
+                    .padding(.bottom, 24)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
     }
 
     private var inkPicker: some View {
-        HStack(spacing: 0) {
-            ForEach(ShareInk.allCases) { option in
+        HStack(spacing: 8) {
+            ForEach([ShareInk.black, .white], id: \.self) { option in
                 let on = option == ink
                 Button {
                     ink = option
                     toast = nil
                 } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(option == .white ? Color.white : Color(red: 11 / 255, green: 12 / 255, blue: 16 / 255))
-                            .frame(width: 12, height: 12)
-                            .overlay(Circle().stroke(Color.black.opacity(0.25), lineWidth: 1))
-                        Text(option == .white ? t(.shareInkWhite) : t(.shareInkBlack))
-                            .font(.pretendard(.semiBold, size: 14))
-                    }
-                    .foregroundColor(on ? accent : tokens.subText)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 40)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(on ? tokens.surface : Color.clear)
-                            .shadow(color: .black.opacity(on ? 0.14 : 0), radius: 2, y: 1)
-                    )
-                    .contentShape(Rectangle())
+                    Text(option == .white ? t(.shareInkWhite) : t(.shareInkBlack))
+                        .font(AppFont.face(.regular, size: 12))
+                        .foregroundColor(tokens.mainText)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(on ? tokens.mainText : tokens.line, lineWidth: 1))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tokens.surfaceSoft))
     }
 
     // MARK: Save + toast
 
-    private func save(_ data: ShareLayoutData) {
+    private func save(_ data: ShareLayoutData, layout: ShareLayoutID) {
         guard !isSaving else { return }
-        let variant = variants[kind] ?? .a
         let currentInk = ink
         let ctx = context
         isSaving = true
         toast = nil
         Task { @MainActor in
             let result: ShareSaveResult
-            if let png = ShareExporter.pngData(ShareLayoutView(variant: variant, data: data, context: ctx), ink: currentInk) {
+            if let png = ShareExporter.pngData(ShareLayoutView(layout: layout, data: data, context: ctx), ink: currentInk) {
                 result = await onSave(png)
             } else {
                 result = .failed
@@ -605,7 +643,7 @@ struct ShareView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: icon).font(.system(size: 14, weight: .bold))
-                Text(text).font(.pretendard(.semiBold, size: 13))
+                Text(text).font(AppFont.face(.semiBold, size: 13))
             }
             .foregroundColor(.white)
             .padding(.horizontal, 16)
@@ -625,10 +663,10 @@ struct ShareView: View {
                 .font(.system(size: 34, weight: .medium))
                 .foregroundColor(tokens.subText)
             Text(t(.shareNoRunsTitle))
-                .font(.pretendard(.semiBold, size: 16))
+                .font(AppFont.face(.semiBold, size: 16))
                 .foregroundColor(tokens.mainText)
             Text(t(.shareNoRunsBody))
-                .font(.pretendard(.regular, size: 13))
+                .font(AppFont.face(.regular, size: 13))
                 .foregroundColor(tokens.subText)
                 .multilineTextAlignment(.center)
         }

@@ -30,6 +30,12 @@ enum ChartMetric: CaseIterable {
     }
 }
 
+/// 대시보드 차트에서 누른 날짜 (그날 러닝 시트)
+struct DashboardDay: Identifiable {
+    let day: Int
+    var id: Int { day }
+}
+
 // MARK: - 공유 헬퍼
 
 private func streakFromSessions(_ sessions: [RunSession]) -> Int {
@@ -62,6 +68,8 @@ struct ContentView: View {
     @State private var showOnboarding: Bool = false
     @State private var themeAccent: ThemeAccent = .blue
     @State private var themeBackground: ThemeBackground = .white
+    @AppStorage(ThemeBackground.followSystemKey) private var followSystemTheme = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var distanceUnit: DistanceUnit = .km
     @State private var appLanguage: AppLanguage = .english
     @State private var notificationSettings: NotificationSettings = NotificationSettings()
@@ -80,6 +88,9 @@ struct ContentView: View {
     @State private var selectedMonth: Int = Calendar.current.component(.month, from: Date())
     @State private var isLoadingSessions: Bool = false
     @State private var chartMetric: ChartMetric = .distance
+    @AppStorage("dashboardChartCumulative") private var chartCumulative: Bool = false
+    @State private var selectedChartDay: DashboardDay?
+    @State private var isInitialSyncing: Bool = false
     @State private var monthlyStats: MonthlyStats?
 
     // MARK: - 테마 색상 (동적)
@@ -154,9 +165,11 @@ struct ContentView: View {
         return "\(steps)"
     }
 
+    /// 선택한 달 러닝별 평균 심박의 평균 (심박이 기록된 러닝만)
     private var monthAvgHeartRateStr: String {
-        guard let hr = monthlyStats?.avgHeartRateBpm, hr > 0 else { return "-" }
-        return "\(Int(hr.rounded()))"
+        let hrs = selectedMonthSessions.compactMap(\.avgHeartRateBpm).filter { $0 > 0 }
+        guard !hrs.isEmpty else { return "-" }
+        return "\(Int((hrs.reduce(0, +) / Double(hrs.count)).rounded()))"
     }
 
     private var remainingDays: Int {
@@ -236,6 +249,7 @@ struct ContentView: View {
             CalendarView(themeAccent: themeAccent, themeBackground: themeBackground,
                          distanceUnit: distanceUnit, appLanguage: appLanguage,
                          allSessions: allSessions,
+                         goalType: goalType, goalTarget: goalTarget, goalHistory: goalHistory,
                          tabBarHeight: 88)
                 .opacity(selectedTab == 2 ? 1 : 0)
                 .allowsHitTesting(selectedTab == 2)
@@ -278,12 +292,23 @@ struct ContentView: View {
                 onSyncHealthKit: syncWithHealthKit,
                 onSetGoal: { showGoalSheet = true },
                 isSyncing: isSyncing,
+                lastSync: lastSync,
                 tabBarHeight: 88
             )
             .opacity(selectedTab == 4 ? 1 : 0)
             .allowsHitTesting(selectedTab == 4)
         }
         .ignoresSafeArea(edges: .bottom)
+        .onChange(of: scenePhase) { _, phase in
+            // 화면 스타일이 System이면 앱으로 돌아올 때 기기 설정을 다시 따른다
+            guard phase == .active, followSystemTheme else { return }
+            let system = ThemeBackground.system
+            if system != themeBackground {
+                themeBackground = system
+                SharedDataManager.shared.saveTheme(accent: themeAccent, background: system)
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+        }
         .environment(\.openShareForRun) { run in
             shareRequest = ShareRunRequest(run: run)
             withAnimation(.easeInOut(duration: 0.15)) { selectedTab = 3 }
@@ -299,7 +324,7 @@ struct ContentView: View {
                 appBg: cBg,
                 cardBg: cCard,
                 primaryColor: cAccent,
-                primarySoft: cAccent.opacity(0.12),
+                primarySoft: ThemeTokens(background: themeBackground, accent: themeAccent).accentSurfaceOnCard,
                 inkLow: cSub
             )
             .ignoresSafeArea(edges: .bottom)
@@ -341,37 +366,70 @@ struct ContentView: View {
                 cBg.ignoresSafeArea()
 
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 0) {
+                        QuietPageHeader()
+                            .padding(.bottom, 17)
+                        if isInitialSyncing {
+                            syncBanner
+                                .padding(.bottom, 17)
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
+
                         monthNavigator
+                            .padding(.bottom, 17)
 
                         mileageGoalBanner
+                            .padding(.bottom, 23)
 
                         dailyBarChart
+                            .padding(.bottom, 22)
 
                         monthlySummaryCards
+                            .padding(.bottom, 20)
 
                         if let sync = lastSync {
-                            HStack(spacing: 4) {
-                                Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 10, weight: .medium))
-                                Text("\(t(.lastSyncLabel)) · \(sync.formatted(date: .abbreviated, time: .shortened))")
-                                    .font(.pretendard(.medium, size: 11))
+                            HStack(spacing: 5) {
+                                LucideIcon("refresh-cw", size: 11)
+                                Text(syncedString(sync))
+                                    .font(AppFont.mono(size: 11))
                             }
                             .foregroundColor(cSub)
-                            .padding(.bottom, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, -7)
                         }
 
                         Color.clear.frame(height: 96)
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 20)
                     .padding(.top, 4)
+                    .animation(.easeInOut(duration: 0.25), value: isInitialSyncing)
                 }
                 .background(cBg)
+                // 아래로 당겨서 Apple Health 동기화 (iOS 기본 새로고침)
+                .refreshable { await refreshFromPull() }
             }
             .navigationTitle("Dashboard")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .preferredColorScheme(themeBackground.colorScheme)
             .onAppear { loadData(); autoRefreshIfAuthorized(); fetchAllSessions() }
+            .sheet(item: $selectedChartDay) { selection in
+                DayRunsSheet(
+                    sessions: sessionsOn(day: selection.day),
+                    allSessions: allSessions,
+                    distanceUnit: distanceUnit,
+                    appLanguage: appLanguage,
+                    themeAccent: themeAccent,
+                    themeBackground: themeBackground
+                )
+                .environment(\.openShareForRun) { run in
+                    selectedChartDay = nil
+                    shareRequest = ShareRunRequest(run: run)
+                    selectedTab = 3
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
             .sheet(isPresented: $showGoalSheet) {
             GoalSettingView(
                 goalType: goalType,
@@ -408,7 +466,7 @@ struct ContentView: View {
         .overlay(alignment: .bottom) {
             if showToast {
                 Text(toastMessage)
-                    .font(.pretendard(.medium, size: 14))
+                    .font(AppFont.face(.medium, size: 14))
                     .foregroundColor(.white)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 12)
@@ -430,80 +488,47 @@ struct ContentView: View {
 
     private var monthNavigator: some View {
         HStack {
-            // Left chevron card
-            Button(action: { navigateMonth(delta: -1) }) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(cText)
-                    .frame(width: 36, height: 36)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(cCard)
-                            .shadow(color: chevronCardShadow, radius: 2, x: 0, y: 1)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(
-                                        themeBackground.isDark ? Color.white.opacity(0.05) : Color(hex: "#0D1220").opacity(0.04),
-                                        lineWidth: 1
-                                    )
-                            )
-                    )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(selectedMonthString).font(AppFont.title(.semiBold)).tracking(-1.1).foregroundStyle(cText)
+                Text(t(.quietOverview)).font(AppFont.caption()).foregroundStyle(cSub)
             }
-            .buttonStyle(.plain)
-
-            Spacer()
-
-            // Month + date info
-            VStack(spacing: 2) {
-                Text(selectedMonthString)
-                    .font(.pretendard(.bold, size: 16))
-                    .foregroundColor(cText)
-                if isCurrentMonth {
-                    Text("Today · \(todayDayString)")
-                        .font(.pretendard(.medium, size: 11))
-                        .foregroundColor(cSub)
+            Spacer(minLength: 8)
+            HStack(spacing: 2) {
+                Button { navigateMonth(delta: -1) } label: {
+                    LucideIcon("chevron-left", size: 16).frame(width: 16, height: 44).contentShape(Rectangle())
                 }
+                .accessibilityLabel(t(.sharePrevious))
+                Button { navigateMonth(delta: 1) } label: {
+                    LucideIcon("chevron-right", size: 16).frame(width: 16, height: 44).contentShape(Rectangle())
+                }
+                .disabled(!canGoForward)
+                .opacity(canGoForward ? 1 : 0.35)
+                .accessibilityLabel(t(.shareNext))
             }
-
-            Spacer()
-
-            // Right chevron card (disabled when at current month)
-            Button(action: { navigateMonth(delta: 1) }) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(canGoForward ? cText : themeBackground.inkOff)
-                    .frame(width: 36, height: 36)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(cCard)
-                            .shadow(color: chevronCardShadow, radius: 2, x: 0, y: 1)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(
-                                        themeBackground.isDark ? Color.white.opacity(0.05) : Color(hex: "#0D1220").opacity(0.04),
-                                        lineWidth: 1
-                                    )
-                            )
-                    )
-            }
-            .buttonStyle(.plain)
-            .disabled(!canGoForward)
         }
-        .padding(.vertical, 4)
+        .foregroundStyle(cText)
+        .buttonStyle(.plain)
     }
 
     // MARK: - 목표 히어로 카드 (Navy Gradient · GoalProgressRing)
 
+    /// 선택한 달의 목표 — 지난 달은 그 달에 정해져 있던 목표 (이번 달 목표를 바꿔도 영향 없음)
+    private var selectedGoal: (type: GoalType, target: Double) {
+        if isCurrentMonth { return (goalType, goalTarget) }
+        return SharedDataManager.shared.goal(forYear: selectedYear, month: selectedMonth,
+                                             displayUnit: distanceUnit)
+    }
+
     private var goalProgressValue: Double {
-        switch goalType {
-        case .distance: return min(monthDisplayDistance / goalTarget, 1.0)
-        case .calories: return min(monthTotalCalories / goalTarget, 1.0)
-        case .duration: return min((monthTotalDurationMin / 60) / goalTarget, 1.0)
+        switch selectedGoal.type {
+        case .distance: return min(monthDisplayDistance / selectedGoal.target, 1.0)
+        case .calories: return min(monthTotalCalories / selectedGoal.target, 1.0)
+        case .duration: return min((monthTotalDurationMin / 60) / selectedGoal.target, 1.0)
         }
     }
 
     private var goalCurrentStr: String {
-        switch goalType {
+        switch selectedGoal.type {
         case .distance:
             return String(format: "%.1f", monthDisplayDistance)
         case .calories:
@@ -516,74 +541,96 @@ struct ContentView: View {
     }
 
     private var goalTargetStr: String {
-        switch goalType {
-        case .distance: return "/ \(Int(goalTarget)) \(distanceUnit.symbol)"
-        case .calories: return "/ \(Int(goalTarget)) kcal"
-        case .duration: return "/ \(Int(goalTarget)) \(t(.durationUnit))"
+        switch selectedGoal.type {
+        case .distance: return "/ \(formatGoalNumber(selectedGoal.target)) \(distanceUnit.symbol)"
+        case .calories: return "/ \(Int(selectedGoal.target)) kcal"
+        case .duration: return "/ \(Int(selectedGoal.target)) \(t(.durationUnit))"
         }
     }
 
-    // Accent-linked vivid gradient for the hero banner
-    private var heroBannerColors: [Color] {
-        switch themeAccent {
-        case .blue:   return [Color(hex: "#2563EB"), Color(hex: "#1746B0")]
-        case .green:  return [Color(hex: "#0DC450"), Color(hex: "#04B249")]
-        case .orange: return [Color(hex: "#FF8A30"), Color(hex: "#FD6A00")]
-        case .red:    return [Color(hex: "#F75050"), Color(hex: "#D42020")]
-        case .purple: return [Color(hex: "#B266EE"), Color(hex: "#7C22C8")]
-        case .yellow: return [Color(hex: "#ffcb31"), Color(hex: "#eeac04")]
-        }
+    /// "of **200 km** goal" — the target is emphasized in ink, as in the mockup.
+    private var goalOfText: Text {
+        let target = String(goalTargetStr.dropFirst(2))   // drop "/ "
+        let parts = t(.quietGoalOfFmt).components(separatedBy: "%@")
+        let bold = Text(target).font(AppFont.callout(.semiBold)).foregroundColor(cText)
+        guard parts.count == 2 else { return bold }
+        return Text(parts[0]) + bold + Text(parts[1])
+    }
+
+    /// "Synced just now" / "Synced 5 min. ago" in the app language
+    private func syncedString(_ date: Date) -> String {
+        if Date().timeIntervalSince(date) < 60 { return t(.quietSyncedNow) }
+        let f = RelativeDateTimeFormatter()
+        f.locale = appLanguage.locale
+        f.unitsStyle = .short
+        return String(format: t(.quietSyncedFmt), f.localizedString(for: date, relativeTo: Date()))
+    }
+
+    private var selectedMonthOnlyString: String {
+        let f = DateFormatter()
+        f.locale = appLanguage.locale
+        f.setLocalizedDateFormatFromTemplate("LLLL")
+        var comps = DateComponents()
+        comps.year = selectedYear; comps.month = selectedMonth; comps.day = 1
+        guard let date = Calendar.current.date(from: comps) else { return "" }
+        return f.string(from: date)
+    }
+
+    /// "NOV 2026" — mono edition label beside the summary title
+    private var selectedMonthEditionString: String {
+        let f = DateFormatter()
+        f.locale = appLanguage.locale
+        f.setLocalizedDateFormatFromTemplate("MMM yyyy")
+        var comps = DateComponents()
+        comps.year = selectedYear; comps.month = selectedMonth; comps.day = 1
+        guard let date = Calendar.current.date(from: comps) else { return "" }
+        return f.string(from: date).uppercased()
     }
 
     private var mileageGoalBanner: some View {
-        let isDark = themeBackground.isDark
-        return HStack(alignment: .center, spacing: 18) {
-            GoalProgressRing(progress: goalProgressValue, isDark: isDark)
-                .frame(width: 132, height: 132)
-
-            VStack(alignment: .leading, spacing: 6) {
-                EyebrowLabel(text: t(.mileageGoalLabel), color: .white.opacity(0.55))
-
-                HStack(alignment: .lastTextBaseline, spacing: 6) {
-                    Text(goalCurrentStr)
-                        .font(.pretendard(.bold, size: 28))
-                        .foregroundColor(.white)
-                        .minimumScaleFactor(0.8)
-                        .lineLimit(1)
-                    Text(goalTargetStr)
-                        .font(.pretendard(.medium, size: 15))
-                        .foregroundColor(.white.opacity(0.6))
-                        .lineLimit(1)
-                }
-
-                if isCurrentMonth {
-                    HStack(spacing: 5) {
-                        Image(systemName: "clock")
-                            .font(.system(size: 11, weight: .medium))
-                        Text(String(format: t(.daysLeftFmt), remainingDays))
-                            .font(.pretendard(.medium, size: 12))
-                    }
-                    .foregroundColor(.white.opacity(0.78))
-                }
+        let tokens = ThemeTokens(background: themeBackground, accent: themeAccent)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                EyebrowLabel(text: selectedGoal.type == .distance ? t(.quietMonthlyDistance) : selectedGoal.type.localizedDisplayName(lang: appLanguage), color: cSub)
+                Spacer()
+                Text(selectedMonthOnlyString).font(AppFont.caption()).foregroundStyle(cSub)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 10)
+            HStack(alignment: .center, spacing: 16) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(goalCurrentStr)
+                        .font(AppFont.number(size: selectedGoal.type == .duration ? 58 : 77))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .tracking(-1.6)
+                        .foregroundStyle(cText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                    if selectedGoal.type != .duration {
+                        Text(selectedGoal.type == .distance ? distanceUnit.symbol : "kcal")
+                            .font(AppFont.scaled(.medium, size: 15, relativeTo: .callout)).foregroundStyle(cSub)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                GoalProgressRing(progress: goalProgressValue, isDark: themeBackground.isDark)
+            }
+            .frame(height: 73)
+            .padding(.bottom, 4)
+            HStack(alignment: .firstTextBaseline) {
+                goalOfText
+                    .font(AppFont.callout())
+                    .foregroundStyle(cSub)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                Text(String(format: t(.quietCompleteFmt), Int((goalProgressValue * 100 + 1e-10).rounded(.down))))
+                    .font(AppFont.callout())
+                    .foregroundStyle(cSub)
+                    .lineLimit(1)
+            }
         }
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(
-                    LinearGradient(
-                        colors: heroBannerColors,
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .shadow(
-                    color: themeAccent.color.opacity(0.30),
-                    radius: 7, x: 0, y: 2
-                )
-        )
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 18)
+        .background(tokens.accentSurface, in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
     }
 
     // MARK: - 일별 바 차트
@@ -619,195 +666,322 @@ struct ContentView: View {
         return result
     }
 
+    /// 누적 데이터 — 진행 중인 달은 오늘까지만
+    private var cumulativeChartData: [Double] {
+        let daily = dailyChartData
+        let last = isCurrentMonth ? min(Calendar.current.component(.day, from: Date()), daily.count) : daily.count
+        var running = 0.0
+        return daily.prefix(last).map { running += $0; return running }
+    }
+
+    /// 누적 차트에서 비교할 월 목표 (차트 단위) — 지표가 목표 종류와 같을 때만
+    private var chartGoalValue: Double? {
+        guard selectedGoal.target > 0 else { return nil }
+        switch (chartMetric, selectedGoal.type) {
+        case (.distance, .distance): return selectedGoal.target
+        case (.calories, .calories): return selectedGoal.target
+        case (.duration, .duration): return selectedGoal.target * 60   // 목표는 시간, 차트는 분
+        default: return nil
+        }
+    }
+
     private var dailyBarChart: some View {
         let data = dailyChartData
-        let maxVal = data.max() ?? 0
-        let chartMax = maxVal > 0 ? maxVal * 1.25 : 1
+        let cumulative = cumulativeChartData
+        let goal = chartCumulative ? chartGoalValue : nil
+        let peak = max(chartCumulative ? (cumulative.last ?? 0) : (data.max() ?? 0), goal ?? 0, 1)
+        // Mockup scale: step from [1, 2, 2.5, 5, 10] × magnitude, top rounded up to a whole step
+        let raw = peak / 5
+        let mag = pow(10, floor(log10(raw)))
+        let step = ([1, 2, 2.5, 5, 10].first { $0 * mag >= raw } ?? 10) * mag
+        let top = ceil(peak / step) * step
+        let divisions = Int((top / step).rounded())
+        let ticks: [Double] = (0...divisions).map { Double($0) * step }
         let totalDays = daysInSelectedMonth
-        let cal = Calendar.current
-        let todayDay: Int? = isCurrentMonth ? cal.component(.day, from: Date()) : nil
+        let todayDay: Int? = isCurrentMonth ? Calendar.current.component(.day, from: Date()) : nil
+        let selectedDay = selectedChartDay?.day
+        // y축 숫자 없이 가는 가로선만 — 플롯이 카드 폭을 다 쓴다
+        let left: CGFloat = 4
+        let right: CGFloat = 6
+        let base: CGFloat = 125
+        let plotH: CGFloat = 111
 
-        // 사분위수 값 (Y축 기준)
-        let q1 = chartMax * 0.25
-        let q2 = chartMax * 0.50
-        let q3 = chartMax * 0.75
+        return VStack(spacing: 12) {
+            dashboardSectionHeader(t(.dashboardDailyChartTitle)) { chartStyleToggle }
 
-        let yAxisW: CGFloat = 26
-
-        return VStack(spacing: 0) {
-            // MARK: 지표 탭
-            HStack(spacing: 0) {
-                ForEach(ChartMetric.allCases, id: \.self) { metric in
-                    Button {
-                        chartMetric = metric
-                    } label: {
-                        VStack(spacing: 6) {
+            VStack(spacing: 0) {
+                // Metric tabs — 11pt, ink + 2pt accent underline when selected
+                HStack(spacing: 12) {
+                    ForEach(ChartMetric.allCases, id: \.self) { metric in
+                        let on = chartMetric == metric
+                        Button { chartMetric = metric } label: {
                             Text(metric.label(lang: appLanguage))
-                                .font(.pretendard(chartMetric == metric ? .bold : .medium, size: 13))
-                                .foregroundColor(chartMetric == metric ? cText : cSub)
-                            Rectangle()
-                                .fill(chartMetric == metric ? cAccent : Color.clear)
-                                .frame(height: 2)
+                                .font(AppFont.face(on ? .bold : .regular, size: 11))
+                                .foregroundColor(on ? cText : cSub)
+                                .lineLimit(1)
+                                .frame(minHeight: 29)
+                                .overlay(alignment: .bottom) {
+                                    Rectangle().fill(on ? cAccent : .clear).frame(height: 2)
+                                }
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? [.isSelected] : [])
+                        if metric != ChartMetric.allCases.last { Spacer(minLength: 0) }
                     }
-                    .frame(maxWidth: .infinity)
                 }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 14)
+                .overlay(alignment: .bottom) { Rectangle().fill(themeBackground.lineColor).frame(height: 1).offset(y: 1) }
+                .padding(.bottom, 13)
 
-            // MARK: 차트 영역
-            GeometryReader { geo in
-                let chartW = geo.size.width - yAxisW - 16  // 16 = right padding
-                let chartH = geo.size.height - 24  // 24 = bottom labels
-                let spacing: CGFloat = totalDays > 28 ? 1 : 1.5
-                let totalSpacing = spacing * CGFloat(totalDays - 1)
-                let barW = max((chartW - totalSpacing) / CGFloat(totalDays), 2)
+                GeometryReader { geo in
+                    let w = geo.size.width
+                    let plotW = w - left - right
+                    let x: (Double) -> CGFloat = { day in left + CGFloat(day / Double(totalDays)) * plotW }
+                    let y: (Double) -> CGFloat = { v in base - CGFloat(v / top) * plotH }
 
-                ZStack(alignment: .topLeading) {
-                    // Y축 레이블 + 가로선
-                    ForEach([0.0, q1, q2, q3], id: \.self) { qVal in
-                        let yRatio = 1.0 - (qVal / chartMax)
-                        let yPos = CGFloat(yRatio) * chartH
-
-                        // 가로선
-                        Path { path in
-                            path.move(to: CGPoint(x: yAxisW, y: yPos))
-                            path.addLine(to: CGPoint(x: yAxisW + chartW, y: yPos))
+                    ZStack(alignment: .topLeading) {
+                        ForEach(ticks.indices, id: \.self) { i in
+                            Path { p in
+                                p.move(to: CGPoint(x: left, y: y(ticks[i])))
+                                p.addLine(to: CGPoint(x: w - right, y: y(ticks[i])))
+                            }
+                            .stroke(themeBackground.lineColor, lineWidth: 0.6)
                         }
-                        .stroke(cGray.opacity(qVal == 0 ? 0 : 0.4), lineWidth: 0.5)
 
-                        // Y축 레이블
-                        Text(chartYLabel(qVal))
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundColor(cSub)
-                            .frame(width: yAxisW - 4, alignment: .trailing)
-                            .position(x: (yAxisW - 4) / 2, y: yPos)
-                    }
+                        if chartCumulative {
+                            let origin = CGPoint(x: left, y: base)
+                            let pts = cumulative.indices.map { CGPoint(x: x(Double($0 + 1)), y: y(cumulative[$0])) }
+                            if let last = pts.last {
+                                Path { p in
+                                    p.move(to: origin); pts.forEach { p.addLine(to: $0) }
+                                    p.addLine(to: CGPoint(x: last.x, y: base)); p.closeSubpath()
+                                }
+                                .fill(cAccent.opacity(0.08))
+                            }
+                            if let goal {
+                                Path { p in
+                                    p.move(to: origin)
+                                    p.addLine(to: CGPoint(x: w - right, y: y(goal)))
+                                }
+                                .stroke(cSub.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                            }
+                            if let last = pts.last {
+                                Path { p in p.move(to: origin); pts.forEach { p.addLine(to: $0) } }
+                                    .stroke(cAccent, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+                                Circle().fill(cAccent).frame(width: 6, height: 6).position(last)
+                                if let d = selectedDay, d >= 1, d <= pts.count {
+                                    Circle().fill(cAccent).frame(width: 9, height: 9)
+                                        .overlay(Circle().stroke(cCard, lineWidth: 2))
+                                        .position(pts[d - 1])
+                                }
+                            }
+                        } else {
+                            ForEach(0..<totalDays, id: \.self) { i in
+                                let v = data[i]
+                                if v > 0 {
+                                    let strong = (i + 1) == (selectedDay ?? todayDay ?? totalDays)
+                                    RoundedRectangle(cornerRadius: 1.8)
+                                        .fill(cAccent)
+                                        .opacity(strong ? 1 : 0.65)
+                                        .frame(width: 5.5, height: max(base - y(v), 2))
+                                        .position(x: x(Double(i + 1)) - 4 + 2.75, y: (y(v) + base) / 2)
+                                }
+                            }
+                        }
 
-                    // Y축 세로선
-                    Path { path in
-                        path.move(to: CGPoint(x: yAxisW, y: 0))
-                        path.addLine(to: CGPoint(x: yAxisW, y: chartH))
-                    }
-                    .stroke(cSub.opacity(0.3), lineWidth: 1)
+                        // Tap a running day to open that day's runs
+                        HStack(spacing: 0) {
+                            ForEach(0..<totalDays, id: \.self) { i in
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        guard data[i] > 0 else { return }
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        selectedChartDay = DashboardDay(day: i + 1)
+                                    }
+                                    .accessibilityElement()
+                                    .accessibilityHidden(data[i] <= 0)
+                                    .accessibilityLabel(Text("\(selectedMonth)/\(i + 1)"))
+                                    .accessibilityAddTraits(.isButton)
+                            }
+                        }
+                        .frame(width: plotW, height: base)
+                        .offset(x: left)
 
-                    // X축 가로선 (바닥)
-                    Path { path in
-                        path.move(to: CGPoint(x: yAxisW, y: chartH))
-                        path.addLine(to: CGPoint(x: yAxisW + chartW, y: chartH))
-                    }
-                    .stroke(cSub.opacity(0.3), lineWidth: 1)
-
-                    // 바 차트
-                    HStack(alignment: .bottom, spacing: spacing) {
-                        ForEach(0..<totalDays, id: \.self) { i in
-                            let val = data[i]
-                            let ratio = val / chartMax
-                            let barH = max(CGFloat(ratio) * chartH, val > 0 ? 2 : 0)
-                            let isToday = todayDay != nil && (i + 1) == todayDay
-
-                            RoundedRectangle(cornerRadius: barW > 5 ? 2 : 1)
-                                .fill(isToday ? cAccent : (val > 0 ? cAccent.opacity(0.6) : Color.clear))
-                                .frame(width: barW, height: barH)
+                        ForEach([1, 10, 20, totalDays], id: \.self) { d in
+                            Text("\(d)")
+                                .font(AppFont.face(.regular, size: 12))
+                                .foregroundColor(cSub)
+                                .fixedSize()
+                                .position(x: x(Double(d)), y: 142)
                         }
                     }
-                    .frame(height: chartH, alignment: .bottom)
-                    .offset(x: yAxisW)
-
-                    // X축 레이블
-                    xAxisLabels(chartW: chartW, chartH: chartH, yAxisW: yAxisW, totalDays: totalDays)
                 }
+                .frame(height: 151)
+
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(chartFootLeft)
+                        .foregroundColor(cSub)
+                    Spacer(minLength: 0)
+                    Text(chartFootRight(goal: goal, cumulative: cumulative))
+                        .fontWeight(.medium)
+                        .foregroundColor(cText)
+                }
+                .font(AppFont.face(.regular, size: 11))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.top, 7)
             }
-            .aspectRatio(1.6, contentMode: .fit)
-            .padding(.horizontal, 8)
-            .padding(.bottom, 12)
+            .padding(.top, 12)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 13)
+            .background(cCard)
+            .cornerRadius(QuietStyle.cardRadius)
         }
-        .background(cCard)
-        .cornerRadius(18)
     }
 
-    private func chartYLabel(_ value: Double) -> String {
-        if value == 0 { return "0" }
+    private var chartFootLeft: String {
+        if chartCumulative && chartGoalValue != nil { return "– – " + t(.quietMonthGoalLegend) }
+        return String(format: t(.quietDaysFmt), selectedMonthOnlyString, daysInSelectedMonth)
+    }
+
+    private func chartFootRight(goal: Double?, cumulative: [Double]) -> String {
+        guard let goal, !cumulative.isEmpty else {
+            return String(format: t(.quietActivitiesFmt), monthSessionCount)
+        }
+        let delta = chartPaceDelta(goal: goal, cumulative: cumulative)
+        if isCurrentMonth {
+            return String(format: t(delta >= 0 ? .chartAheadFmt : .chartBehindFmt), chartDeltaString(delta))
+        }
+        return String(format: t(delta >= 0 ? .quietAboveGoalFmt : .quietBelowGoalFmt), chartDeltaString(delta))
+    }
+
+    /// 막대 ↔ 누적선 전환 (Lucide 아이콘 세그먼트)
+    private var chartStyleToggle: some View {
+        HStack(spacing: 2) {
+            ForEach([false, true], id: \.self) { cumulative in
+                let on = chartCumulative == cumulative
+                Button {
+                    guard !on else { return }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.easeInOut(duration: 0.2)) { chartCumulative = cumulative }
+                } label: {
+                    LucideIcon(cumulative ? "chart-no-axes-combined" : "chart-no-axes-column")
+                        .foregroundColor(on ? cAccent : cSub)
+                        .frame(width: 28, height: 27)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(on ? ThemeTokens(background: themeBackground, accent: themeAccent).accentSurfaceOnCard : Color.clear))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(t(cumulative ? .chartCumulative : .chartBar)))
+                .accessibilityAddTraits(on ? [.isSelected] : [])
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 9).fill(cCard))
+    }
+
+    private func formatGoalNumber(_ v: Double) -> String {
+        v.rounded() == v ? String(format: "%.0f", v) : String(format: "%.1f", v)
+    }
+
+    /// 목표 페이스 대비 차이 (차트 단위) — 진행 중인 달은 오늘까지 기준
+    private func chartPaceDelta(goal: Double, cumulative: [Double]) -> Double {
+        let days = Double(daysInSelectedMonth)
+        let elapsed = isCurrentMonth ? Double(cumulative.count) : days
+        return (cumulative.last ?? 0) - goal * elapsed / days
+    }
+
+    private func chartDeltaString(_ delta: Double) -> String {
+        let v = abs(delta)
         switch chartMetric {
-        case .distance:
-            return value >= 10 ? String(format: "%.0f", value) : String(format: "%.1f", value)
+        case .distance: return String(format: "%.1f %@", v, distanceUnit.symbol)
+        case .calories: return "\(Int(v.rounded())) kcal"
         case .duration:
-            return value >= 10 ? "\(Int(ceil(value / 10)) * 10)" : "\(Int(ceil(value)))"
-        case .calories:
-            return value >= 10 ? "\(Int(ceil(value / 10)) * 10)" : "\(Int(ceil(value)))"
-        }
-    }
-
-    private func xAxisLabels(chartW: CGFloat, chartH: CGFloat, yAxisW: CGFloat, totalDays: Int) -> some View {
-        // 1, 5, 10, 15, 20[, 25] + 마지막 날 (25는 마지막 날과 4일 이상 차이날 때만)
-        var labelDays: [Int] = [1, 5, 10, 15, 20]
-        if totalDays - 25 >= 4 { labelDays.append(25) }
-        if totalDays == 31 {
-            labelDays.append(31)
-        } else {
-            labelDays.append(totalDays)
-        }
-
-        return ForEach(labelDays, id: \.self) { day in
-            let x = yAxisW + (CGFloat(day - 1) + 0.5) * (chartW / CGFloat(totalDays))
-            Text("\(day)")
-                .font(.system(size: 8, weight: .medium))
-                .foregroundColor(cSub)
-                .position(x: x, y: chartH + 12)
+            let m = Int(v.rounded())
+            return m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m"
         }
     }
 
     // MARK: - 월간 요약 카드 (2×3 StatChip Grid)
 
     private var monthlySummaryCards: some View {
-        let isDark     = themeBackground.isDark
-        let chipAccent = isDark ? themeAccent.colorDark : themeAccent.color
-        let chipSoft   = chipAccent.opacity(0.12)
-        let chipBg     = themeBackground.cardBg
-
-        let chips: [(icon: String, value: String, unit: String, label: String)] = [
-            ("figure.run",       String(format: "%.1f", monthDisplayDistance),     distanceUnit.symbol,       t(.dashboardTotalDistance)),
-            ("clock",            monthDurationStr,                                  "",                        t(.dashboardTotalDuration)),
-            ("flame.fill",       String(format: "%.0f", monthTotalCalories),       "kcal",                    t(.dashboardTotalCalories)),
-            ("number",           "\(monthSessionCount)",                            "",                        t(.thisMonthActivities)),
-            ("speedometer",      monthAvgPaceStr,                                   "/\(distanceUnit.symbol)", t(.dashboardAvgPace)),
-            ("arrow.left.arrow.right", String(format: "%.1f", monthAvgDistancePerRun), distanceUnit.symbol,   t(.dashboardAvgDistance)),
+        let isDark = themeBackground.isDark
+        typealias Chip = (value: String, unit: String, label: String)
+        // 핵심 지표 — 윗줄 3개 카드
+        let keyChips: [Chip] = [
+            (String(format: "%.1f", monthDisplayDistance), distanceUnit.symbol, t(.dashboardTotalDistance)),
+            (monthDurationStr, "", t(.dashboardTotalDuration)),
+            (monthTotalCalories.formatted(.number.precision(.fractionLength(0)).locale(appLanguage.locale)), "", t(.dashboardTotalCalories)),
         ]
-
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
-                StatChip(
-                    icon: chip.icon,
-                    value: chip.value,
-                    unit: chip.unit,
-                    label: chip.label,
-                    accentColor: chipAccent,
-                    accentSoft: chipSoft,
-                    isDark: isDark,
-                    cardBg: chipBg
-                )
+        // 보조 지표 — 아랫줄 4개 (카드 없이). 심박 기록이 없으면 "-"
+        let subChips: [Chip] = [
+            (monthAvgPaceStr, "/\(distanceUnit.symbol)", t(.dashboardAvgPace)),
+            ("\(monthSessionCount)", t(.quietRunsUnit), t(.thisMonthActivities)),
+            (String(format: "%.1f", monthAvgDistancePerRun), distanceUnit.symbol, t(.dashboardAvgDistance)),
+            (monthAvgHeartRateStr, monthAvgHeartRateStr == "-" ? "" : "bpm", t(.dashboardAvgHeartRate)),
+        ]
+        func chip(_ c: Chip, compact: Bool) -> some View {
+            StatChip(icon: "", value: c.value, unit: c.unit, label: c.label,
+                     accentColor: cAccent, accentSoft: cAccent.opacity(0.12),
+                     isDark: isDark, cardBg: themeBackground.cardBg, compact: compact)
+        }
+        return VStack(spacing: 0) {
+            dashboardSectionHeader(t(.dashboardMonthlySummaryTitle)) {
+                Text(selectedMonthEditionString)
+                    .font(AppFont.mono(size: 11))
+                    .tracking(0.8)
+                    .foregroundColor(cSub)
             }
+            .padding(.bottom, 12)
+            HStack(spacing: 8) {
+                ForEach(Array(keyChips.enumerated()), id: \.offset) { _, c in chip(c, compact: false) }
+            }
+            .padding(.bottom, 10)
+            HStack(alignment: .top, spacing: 7) {
+                ForEach(Array(subChips.enumerated()), id: \.offset) { _, c in chip(c, compact: true) }
+            }
+            .padding(.vertical, 9)
+            .padding(.horizontal, 2)
+        }
+    }
+
+    /// 대시보드 섹션 제목 (일별 기록 · 월간 요약 공통)
+    private func dashboardSectionHeader<Trailing: View>(
+        _ title: String,
+        @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+    ) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(title)
+                .font(AppFont.face(.semiBold, size: 15))
+                .tracking(-0.3)
+                .foregroundColor(cText)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            trailing()
         }
     }
 
     // MARK: - HealthKit 동기화
 
     private func syncWithHealthKit() {
+        guard !isSyncing else { return }
         if HealthKitService.shared.hasRequestedAuthorization() {
             isSyncing = true
+            isInitialSyncing = (lastSync == nil)
             HealthKitService.shared.fetchMonthlyRunningStats { success in
                 isSyncing = false
+                isInitialSyncing = false
                 if success { postSyncUpdate(showToast: true) }
             }
         } else {
             HealthKitService.shared.requestAuthorization { success in
                 isAuthorized = success
                 if success {
+                    // 권한을 막 받은 첫 동기화 — 대시보드에 안내 배너
                     isSyncing = true
+                    isInitialSyncing = (lastSync == nil)
                     HealthKitService.shared.fetchMonthlyRunningStats { fetchSuccess in
                         isSyncing = false
+                        isInitialSyncing = false
                         if fetchSuccess { postSyncUpdate(showToast: true) }
                     }
                 }
@@ -854,10 +1028,48 @@ struct ContentView: View {
         isAuthorized = true
         guard !isSyncing else { return }
         isSyncing = true
+        // 저장된 동기화 기록이 없을 때(첫 동기화)만 안내 배너
+        isInitialSyncing = (lastSync == nil)
         HealthKitService.shared.fetchMonthlyRunningStats { success in
             isSyncing = false
+            isInitialSyncing = false
             if success { postSyncUpdate() }
         }
+    }
+
+    /// 아래로 당겨 새로고침 — 동기화가 끝날 때까지 시스템 인디케이터 유지
+    private func refreshFromPull() async {
+        guard HealthKitService.shared.hasRequestedAuthorization(), !isSyncing else { return }
+        isSyncing = true
+        let success = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            HealthKitService.shared.fetchMonthlyRunningStats { cont.resume(returning: $0) }
+        }
+        isSyncing = false
+        if success { postSyncUpdate(showToast: true) }
+    }
+
+    // MARK: - 동기화 안내 배너
+
+    private var syncBanner: some View {
+        HStack(spacing: 10) {
+            ProgressView().tint(cAccent)
+            Text(t(.syncingRunsBanner))
+                .font(AppFont.face(.semiBold, size: 13))
+                .foregroundColor(cText)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: QuietStyle.cardRadius).fill(cCard))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 선택한 달의 특정 일자 러닝 (시간순)
+    private func sessionsOn(day: Int) -> [RunSession] {
+        let cal = Calendar.current
+        return selectedMonthSessions
+            .filter { cal.component(.day, from: $0.date) == day }
+            .sorted { $0.date < $1.date }
     }
 
     // MARK: - 알림 재스케줄
@@ -901,14 +1113,18 @@ struct ContentView: View {
         monthlyStats     = stats
         goalType         = SharedDataManager.shared.getGoalType()
         goalTarget       = SharedDataManager.shared.getGoalTarget()
+        // 월별 목표 이력 시작점 고정 (업데이트 직후 1회) — 온보딩 전에는 목표가 아직 없으므로 건너뜀
+        if UserDefaults.standard.bool(forKey: "onboardingCompleted") {
+            SharedDataManager.shared.ensureGoalRecordedForCurrentMonth()
+        }
         runFrequency     = SharedDataManager.shared.getRunFrequency()
         themeAccent      = SharedDataManager.shared.getThemeAccent()
-        themeBackground  = SharedDataManager.shared.getThemeBackground()
+        themeBackground  = followSystemTheme ? ThemeBackground.system : SharedDataManager.shared.getThemeBackground()
         distanceUnit     = SharedDataManager.shared.getDistanceUnit()
         appLanguage      = SharedDataManager.shared.getLanguage()
         notificationSettings = SharedDataManager.shared.getNotificationSettings()
-        SharedDataManager.shared.ensureGoalRecordedForCurrentMonth()
-        goalHistory      = SharedDataManager.shared.getGoalHistory()
+        goalHistory      = UserDefaults.standard.bool(forKey: "onboardingCompleted")
+            ? SharedDataManager.shared.getGoalHistory() : []
 
         lastSync        = stats?.lastSyncTime
         isAuthorized    = HealthKitService.shared.hasRequestedAuthorization()
@@ -919,13 +1135,8 @@ struct ContentView: View {
 
     // iOS large title ≈ 34pt → 15% reduction = ~29pt
     private func applyNavBarStyle() {
-        let isDark = themeBackground.isDark
-        let bgColor = isDark
-            ? UIColor(red: 11/255, green: 13/255, blue: 18/255, alpha: 1)   // #0B0D12
-            : UIColor(red: 232/255, green: 234/255, blue: 237/255, alpha: 1) // #E8EAED
-        let titleColor = isDark
-            ? UIColor(red: 0.949, green: 0.953, blue: 0.961, alpha: 1)      // #F2F3F5
-            : UIColor(red: 0.055, green: 0.067, blue: 0.086, alpha: 1)      // #0E1116
+        let bgColor = UIColor(themeBackground.appBg)
+        let titleColor = UIColor(themeBackground.mainText)
         let largeFont = UIFont(name: "Pretendard-Bold", size: 29)
             ?? UIFont.boldSystemFont(ofSize: 29)
         let inlineFont = UIFont(name: "Pretendard-SemiBold", size: 15)
@@ -1066,10 +1277,10 @@ struct HelpView: View {
             badge().padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.pretendard(.bold, size: 13))
+                    .font(AppFont.face(.bold, size: 13))
                     .foregroundColor(cText)
                 Text(desc)
-                    .font(.pretendard(.regular, size: 12))
+                    .font(AppFont.face(.regular, size: 12))
                     .foregroundColor(cSub)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1112,7 +1323,7 @@ struct HelpView: View {
                 .frame(width: 5, height: 5)
                 .padding(.top, 5)
             Text(text)
-                .font(.pretendard(.regular, size: 12))
+                .font(AppFont.face(.regular, size: 12))
                 .foregroundColor(cSub)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
@@ -1151,7 +1362,7 @@ private struct AccordionSection<Content: View>: View {
                             .foregroundColor(iconColor)
                     }
                     Text(title)
-                        .font(.pretendard(.bold, size: 15))
+                        .font(AppFont.face(.bold, size: 15))
                         .foregroundColor(cText)
                     Spacer()
                     Image(systemName: "chevron.down")
@@ -1298,8 +1509,10 @@ struct SettingsTabView: View {
     var onSyncHealthKit: () -> Void
     var onSetGoal: () -> Void
     var isSyncing: Bool
+    var lastSync: Date? = nil
     var tabBarHeight: CGFloat = 88
 
+    @AppStorage(ThemeBackground.followSystemKey) private var followSystem = false
     @State private var isReconnecting = false
     @State private var showHKGuideAlert = false
     @State private var showResetConfirm = false
@@ -1315,7 +1528,7 @@ struct SettingsTabView: View {
 
     private func t(_ key: LK) -> String { L(key, language) }
 
-    private var accentColor: Color { accent.color }
+    private var accentColor: Color { background.isDark ? accent.colorDark : accent.color }
 
     private var availableAccents: [ThemeAccent] {
         ThemeAccent.allCases
@@ -1360,45 +1573,139 @@ struct SettingsTabView: View {
         )
     }
 
-    // MARK: - Icon badge helper
-    private func settingsIcon(_ systemName: String, _ color: Color) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundColor(.white)
-            .frame(width: 28, height: 28)
-            .background(color)
-            .cornerRadius(6)
-    }
+    // MARK: - Quiet Performance row kit (목업 .settings-group / .settings-row)
+    private var tokens: ThemeTokens { ThemeTokens(background: background, accent: accent) }
 
-    // MARK: - Section card builder
     @ViewBuilder
-    private func settingsSection<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased())
-                .font(.pretendard(.semiBold, size: 11))
-                .foregroundColor(background.subText)
-                .padding(.horizontal, 4)
-            content()
-                .background(
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(background.cardBg)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14)
-                                .stroke(
-                                    background.isDark ? Color.white.opacity(0.05) : Color(hex: "#0D1220").opacity(0.04),
-                                    lineWidth: 1
-                                )
-                        )
-                )
+    private func rowIcon(_ name: String) -> some View {
+        if UIImage(named: "lucide-\(name)") != nil {
+            LucideIcon(name, size: 17)
+        } else {
+            Image(systemName: name)
+                .font(.system(size: 15, weight: .light))
+                .frame(width: 17, height: 17)
         }
     }
 
-    // MARK: - Row divider
+    private func qRow<V: View>(_ icon: String, _ title: String, titleColor: Color? = nil,
+                               @ViewBuilder trailing: () -> V) -> some View {
+        HStack(spacing: 10) {
+            rowIcon(icon).foregroundColor(background.subText)
+            Text(title)
+                .font(AppFont.face(.regular, size: 13))
+                .foregroundColor(titleColor ?? background.mainText)
+                .lineLimit(1)
+            Spacer(minLength: 10)
+            trailing()
+        }
+        .frame(minHeight: 20.3)
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
+    }
+
+    private func rowValue(_ text: String, chevron: Bool = true) -> some View {
+        HStack(spacing: 5) {
+            if !text.isEmpty {
+                Text(text)
+                    .font(AppFont.face(.regular, size: 12))
+                    .lineLimit(1)
+            }
+            if chevron { LucideIcon("chevron-right", size: 13) }
+        }
+        .foregroundColor(background.subText)
+    }
+
+    private func qGroup<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        VStack(spacing: 0) { content() }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: QuietStyle.cardRadius, style: .continuous)
+                .fill(background.cardBg))
+    }
+
+    private func qSectionHead(_ title: String) -> some View {
+        Text(title)
+            .font(AppFont.face(.semiBold, size: 15))
+            .tracking(-0.3)
+            .foregroundColor(background.mainText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 22)
+            .padding(.bottom, 12)
+    }
+
     private var rowDivider: some View {
-        Rectangle()
-            .fill(background.lineColor)
-            .frame(height: 0.5)
-            .padding(.leading, 54)
+        Rectangle().fill(background.lineColor).frame(height: 1)
+    }
+
+    // MARK: - Appearance (Light / Dark / System)
+    private var appearanceMode: String {
+        followSystem ? "system" : (background.isDark ? "dark" : "light")
+    }
+
+    private func appearanceLabel(_ mode: String) -> String {
+        switch mode {
+        case "light": return t(.themeLight)
+        case "dark":  return t(.themeDark)
+        default:      return t(.quietSystem)
+        }
+    }
+
+    private func setAppearance(_ mode: String) {
+        followSystem = mode == "system"
+        switch mode {
+        case "light": background = .white
+        case "dark":  background = .black
+        default:      background = ThemeBackground.system
+        }
+        saveAll()
+    }
+
+    private var goalValueText: String {
+        switch goalType {
+        case .distance: return "\(Int(goalTarget)) \(distanceUnit.symbol)"
+        default: return "\(goalType.localizedDisplayName(lang: language)) \(formatGoalLabel())"
+        }
+    }
+
+    private func unitName(_ unit: DistanceUnit) -> String {
+        unit == .km ? t(.quietKilometers) : t(.quietMiles)
+    }
+
+    private var lastSyncText: String {
+        guard let lastSync else { return "—" }
+        if Date().timeIntervalSince(lastSync) < 60 { return t(.quietJustNow) }
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: language == .chinese ? "zh-Hans" : language.rawValue)
+        f.unitsStyle = .full
+        return f.localizedString(for: lastSync, relativeTo: Date())
+    }
+
+    private func buyPro() {
+        Task {
+            switch await storeManager.purchasePro() {
+            case .success:
+                WidgetCenter.shared.reloadAllTimelines()
+                showSettingsToast(t(.proPurchased))
+            case .pending:     showSettingsToast(t(.proPending))
+            case .unavailable: showSettingsToast(t(.proLoadFailed))
+            case .failed:      showSettingsToast(t(.proPurchaseFailed))
+            case .cancelled:   break
+            }
+        }
+    }
+
+    private func restorePro() {
+        isRestoring = true
+        Task {
+            await storeManager.restorePurchases()
+            isRestoring = false
+            if storeManager.isPro {
+                WidgetCenter.shared.reloadAllTimelines()
+                showSettingsToast(t(.proRestored))
+            } else {
+                showSettingsToast(t(.proRestoreFailed))
+            }
+        }
     }
 
     // MARK: - Settings Body
@@ -1407,476 +1714,354 @@ struct SettingsTabView: View {
             ZStack {
                 background.appBg.ignoresSafeArea()
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 16) {
-                        // DATA
-                        settingsSection(t(.settingSectionData)) {
-                            VStack(spacing: 0) {
-                                Button(action: onSetGoal) {
-                                    HStack(spacing: 12) {
-                                        settingsIcon("target", .orange)
-                                        Text(t(.setGoalButton))
-                                            .font(.pretendard(.regular, size: 16))
-                                            .foregroundColor(background.mainText)
-                                        Spacer()
-                                        Text("\(goalType.localizedDisplayName(lang: language)) \(formatGoalLabel())")
-                                            .font(.pretendard(.regular, size: 14))
-                                            .foregroundColor(background.subText)
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(background.inkOff)
-                                    }
-                                    .padding(.horizontal, 14).padding(.vertical, 13)
-                                }
-                                .buttonStyle(.plain)
-                                rowDivider
-                                // 권한 행 — 항상 표시 (권한 허용 / 건강 앱에서 관리)
-                                Button(action: {
-                                    if HealthKitService.shared.hasRequestedAuthorization() {
-                                        showHKGuideAlert = true
-                                    } else {
-                                        isReconnecting = true
-                                        HealthKitService.shared.requestAuthorization { _ in
-                                            isReconnecting = false
-                                        }
-                                    }
-                                }) {
-                                    HStack(spacing: 12) {
-                                        settingsIcon("heart.text.square", .red)
-                                        Text(t(.allowHealthKit))
-                                            .font(.pretendard(.regular, size: 16))
-                                            .foregroundColor(background.mainText)
-                                        Spacer()
-                                        if isReconnecting { ProgressView() }
-                                    }
-                                    .padding(.horizontal, 14).padding(.vertical, 13)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(isReconnecting)
-                                rowDivider
-                                // 동기화 행 — 항상 표시 (Apple Health 데이터 가져오기)
-                                Button(action: onSyncHealthKit) {
-                                    HStack(spacing: 12) {
-                                        settingsIcon("arrow.clockwise", .red)
-                                        Text(isSyncing ? t(.syncingLabel) : t(.syncWithHealthKit))
-                                            .font(.pretendard(.regular, size: 16))
-                                            .foregroundColor(background.mainText)
-                                        Spacer()
-                                        if isSyncing { ProgressView() }
-                                    }
-                                    .padding(.horizontal, 14).padding(.vertical, 13)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(isSyncing)
-                                rowDivider
-                                Button(action: { showSourceFilterSheet = true }) {
-                                    HStack(spacing: 12) {
-                                        settingsIcon("line.3.horizontal.decrease.circle.fill", .cyan)
-                                        Text(L(.dataSourceButton, language))
-                                            .font(.pretendard(.regular, size: 16))
-                                            .foregroundColor(background.mainText)
-                                        Spacer()
-                                        Text(sourceFilterSummary)
-                                            .font(.pretendard(.regular, size: 14))
-                                            .foregroundColor(background.subText)
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(background.inkOff)
-                                    }
-                                    .padding(.horizontal, 14).padding(.vertical, 13)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+                    VStack(spacing: 0) {
+                        QuietPageHeader(title: t(.quietSettingsTitle), subtitle: t(.quietSettingsSubtitle))
+                            .padding(.bottom, 20)
 
-                        // APPEARANCE
-                        settingsSection(t(.settingSectionGeneral)) {
-                            VStack(spacing: 0) {
-                                // Accent colour circles
-                                HStack(spacing: 12) {
-                                    settingsIcon("paintpalette.fill", Color(hex: "#913DE5"))
-                                    Text("Accent")
-                                        .font(.pretendard(.regular, size: 16))
-                                        .foregroundColor(background.mainText)
-                                    Spacer()
-                                    HStack(spacing: 7) {
-                                        ForEach(availableAccents, id: \.self) { ac in
-                                            ZStack {
-                                                Circle().fill(ac.color).frame(width: 22, height: 22)
-                                                if accent == ac {
-                                                    Circle()
-                                                        .strokeBorder(background.mainText, lineWidth: 2)
-                                                        .frame(width: 22, height: 22)
-                                                    Circle().fill(ac.color).frame(width: 15, height: 15)
-                                                }
-                                            }
-                                            .onTapGesture { accent = ac; saveAll() }
+                        // APPEARANCE + KEY COLOR
+                        qGroup {
+                            qRow("sun-moon", t(.quietAppearance)) { EmptyView() }
+                            HStack(spacing: 6) {
+                                ForEach(["light", "dark", "system"], id: \.self) { mode in
+                                    let on = appearanceMode == mode
+                                    Button { setAppearance(mode) } label: {
+                                        HStack(spacing: 5) {
+                                            LucideIcon(mode == "light" ? "sun" : mode == "dark" ? "moon" : "monitor", size: 14)
+                                            Text(appearanceLabel(mode))
+                                                .font(AppFont.face(on ? .semiBold : .regular, size: 12))
+                                                .lineLimit(1)
                                         }
+                                        .foregroundStyle(on ? accentColor : background.subText)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 8).padding(.horizontal, 3)
+                                        .background(on ? tokens.accentSurfaceOnCard : .clear,
+                                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                        .contentShape(Rectangle())
                                     }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(on ? .isSelected : [])
                                 }
-                                .padding(.horizontal, 14).padding(.vertical, 13)
-                                rowDivider
-                                // Theme
-                                HStack(spacing: 12) {
-                                    settingsIcon("circle.lefthalf.filled", Color(hex: "#6B7280"))
-                                    Text(t(.bgThemeSection))
-                                        .font(.pretendard(.regular, size: 16))
-                                        .foregroundColor(background.mainText)
-                                    Spacer()
-                                    Picker("", selection: $background) {
-                                        ForEach(ThemeBackground.allCases, id: \.self) { bg in
-                                            Text(bg.localizedLabel(lang: language)).tag(bg)
-                                        }
-                                    }
-                                    .pickerStyle(.segmented)
-                                    .frame(width: 140)
-                                    .onChange(of: background) { saveAll() }
-                                }
-                                .padding(.horizontal, 14).padding(.vertical, 10)
-                                rowDivider
-                                // Distance unit
-                                HStack(spacing: 12) {
-                                    settingsIcon("ruler", Color(hex: "#0D9488"))
-                                    Text(t(.distUnitSection))
-                                        .font(.pretendard(.regular, size: 16))
-                                        .foregroundColor(background.mainText)
-                                    Spacer()
-                                    Picker("", selection: $distanceUnit) {
-                                        ForEach(DistanceUnit.allCases, id: \.self) { unit in
-                                            Text(unit.symbol).tag(unit)
-                                        }
-                                    }
-                                    .pickerStyle(.segmented)
-                                    .frame(width: 100)
-                                    .onChange(of: distanceUnit) { oldUnit, newUnit in
-                                        if goalType == .distance {
-                                            // oldUnit 기준으로 변환 방향을 결정 — 이중 변환 방지
-                                            let converted = oldUnit == .km
-                                                ? goalTarget * DistanceUnit.mile.conversionFromKm
-                                                : goalTarget / DistanceUnit.mile.conversionFromKm
-                                            goalTarget = converted
-                                            SharedDataManager.shared.saveGoal(type: goalType, target: converted, unit: newUnit)
-                                        }
+                            }
+                            .padding(.top, 3.1).padding(.bottom, 13.9)
+                            qRow("palette", t(.quietKeyColor)) { rowValue(accent.label, chevron: false) }
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                                ForEach([ThemeAccent.green, .blue, .orange, .red, .purple, .yellow], id: \.self) { ac in
+                                    let on = accent == ac
+                                    Button {
+                                        accent = ac
                                         saveAll()
-                                    }
-                                }
-                                .padding(.horizontal, 14).padding(.vertical, 10)
-                                rowDivider
-                                // Language
-                                HStack(spacing: 12) {
-                                    settingsIcon("globe", Color(hex: "#3478FE"))
-                                    Text(t(.languageSection))
-                                        .font(.pretendard(.regular, size: 16))
-                                        .foregroundColor(background.mainText)
-                                    Spacer()
-                                    Picker("", selection: $language) {
-                                        ForEach(AppLanguage.allCases, id: \.self) { lang in
-                                            Text(lang.displayName).tag(lang)
-                                        }
-                                    }
-                                    .pickerStyle(.menu)
-                                    .accentColor(background.subText)
-                                    .onChange(of: language) { saveAll() }
-                                }
-                                .padding(.horizontal, 14).padding(.vertical, 10)
-                            }
-                        }
-
-                        // WIDGET
-                        settingsSection(t(.settingSectionWidget)) {
-                            VStack(spacing: 0) {
-                                NavigationLink {
-                                    WidgetDesignPickerView(
-                                        selectedDesign: $selectedWidgetDesign,
-                                        accent: accentColor,
-                                        bg: background,
-                                        language: language,
-                                        onChanged: saveAll
-                                    )
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        settingsIcon("square.grid.2x2.fill", Color(hex: "#5856D6"))
-                                        Text(t(.widgetDesignSection))
-                                            .font(.pretendard(.regular, size: 16))
-                                            .foregroundColor(background.mainText)
-                                        Spacer()
-                                        Text(selectedWidgetDesign.localizedLabel(lang: language))
-                                            .font(.pretendard(.regular, size: 14))
-                                            .foregroundColor(background.subText)
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(background.inkOff)
-                                    }
-                                    .padding(.horizontal, 14).padding(.vertical, 13)
-                                }
-                                if storeManager.isPro {
-                                    rowDivider
-                                    NavigationLink {
-                                        PhotoGalleryView(
-                                            accentColor: accentColor,
-                                            bg: background,
-                                            language: language
-                                        )
                                     } label: {
-                                        HStack(spacing: 12) {
-                                            settingsIcon("photo.on.rectangle", Color(hex: "#3478FE"))
-                                            Text(t(.widgetBgSelectPhoto))
-                                                .font(.pretendard(.regular, size: 16))
-                                                .foregroundColor(background.mainText)
-                                            Spacer()
-                                            if let thumb = widgetBgPreview {
-                                                Image(uiImage: thumb)
-                                                    .resizable()
-                                                    .scaledToFill()
-                                                    .frame(width: 36, height: 17)
-                                                    .clipped()
-                                                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                                            }
-                                            Image(systemName: "chevron.right")
-                                                .font(.system(size: 12, weight: .semibold))
-                                                .foregroundColor(background.inkOff)
-                                        }
-                                        .padding(.horizontal, 14).padding(.vertical, 13)
-                                    }
-                                } else {
-                                    rowDivider
-                                    HStack(spacing: 12) {
-                                        settingsIcon("photo.on.rectangle", Color(hex: "#3478FE"))
-                                        Text(t(.widgetBgSelectPhoto))
-                                            .font(.pretendard(.regular, size: 16))
-                                            .foregroundColor(background.mainText)
-                                        Spacer()
-                                        Image(systemName: "lock.fill")
-                                            .font(.system(size: 12))
-                                            .foregroundColor(background.inkOff)
-                                        Text("Pro")
-                                            .font(.pretendard(.semiBold, size: 12))
-                                            .foregroundColor(accentColor)
-                                    }
-                                    .padding(.horizontal, 14).padding(.vertical, 13)
-                                    .opacity(0.65)
-                                }
-                            }
-                        }
-
-                        // NOTIFICATIONS
-                        settingsSection(t(.notificationsSection)) {
-                            VStack(spacing: 0) {
-                                HStack(spacing: 12) {
-                                    settingsIcon("bell.badge.fill", Color(hex: "#EF4444"))
-                                    Text(t(.goalReminderToggle))
-                                        .font(.pretendard(.regular, size: 16))
-                                        .foregroundColor(background.mainText)
-                                    Spacer()
-                                    Toggle("", isOn: $notificationSettings.isEnabled)
-                                        .tint(accentColor)
-                                        .labelsHidden()
-                                        .onChange(of: notificationSettings.isEnabled) {
-                                            if notificationSettings.isEnabled {
-                                                NotificationManager.shared.requestAuthorization { granted in
-                                                    if !granted {
-                                                        notificationSettings.isEnabled = false
-                                                        notifAuthStatus = t(.notifPermError)
-                                                    } else {
-                                                        notifAuthStatus = ""
+                                        VStack(spacing: 7) {
+                                            Circle()
+                                                .fill(background.isDark ? ac.colorDark : ac.color)
+                                                .frame(width: 22, height: 22)
+                                                .overlay {
+                                                    if on {
+                                                        LucideIcon("check", size: 14)
+                                                            .foregroundStyle(ThemeTokens(background: background, accent: ac).accentForeground)
                                                     }
                                                 }
-                                            }
-                                            saveAll()
+                                            Text(ac.label)
+                                                .font(AppFont.face(.regular, size: 11))
+                                                .foregroundStyle(on ? background.mainText : background.subText)
                                         }
-                                }
-                                .padding(.horizontal, 14).padding(.vertical, 13)
-                                if notificationSettings.isEnabled {
-                                    rowDivider
-                                    HStack {
-                                        Text(t(.reminderTimeLabel))
-                                            .font(.pretendard(.regular, size: 15))
-                                            .foregroundColor(background.mainText)
-                                        Spacer()
-                                        DatePicker(
-                                            "",
-                                            selection: reminderTimeBinding,
-                                            displayedComponents: .hourAndMinute
-                                        )
-                                        .labelsHidden()
-                                        .datePickerStyle(.compact)
-                                        .tint(accentColor)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10).padding(.horizontal, 2)
+                                        .background(on ? ThemeTokens(background: background, accent: ac).accentSurfaceOnCard : .clear,
+                                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .contentShape(Rectangle())
                                     }
-                                    .padding(.horizontal, 14).padding(.vertical, 8)
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(ac.label)
+                                    .accessibilityAddTraits(on ? .isSelected : [])
                                 }
-                                if !notifAuthStatus.isEmpty {
-                                    rowDivider
-                                    Text(notifAuthStatus)
-                                        .font(.pretendard(.regular, size: 13))
-                                        .foregroundColor(.red)
-                                        .padding(.horizontal, 14).padding(.vertical, 10)
+                            }
+                            .padding(.bottom, 17.8)
+                        }
+
+                        // PREFERENCES
+                        qSectionHead(t(.quietPreferences))
+                        qGroup {
+                            Button(action: onSetGoal) {
+                                qRow("flag", t(.quietMonthlyGoal)) { rowValue(goalValueText) }
+                            }
+                            .buttonStyle(.plain)
+                            rowDivider
+                            Menu {
+                                Picker("", selection: $distanceUnit) {
+                                    ForEach(DistanceUnit.allCases, id: \.self) { unit in
+                                        Text(unitName(unit)).tag(unit)
+                                    }
                                 }
+                            } label: {
+                                qRow("ruler", t(.quietDistanceUnit)) { rowValue(unitName(distanceUnit)) }
+                            }
+                            .buttonStyle(.plain)
+                            .onChange(of: distanceUnit) { oldUnit, newUnit in
+                                if goalType == .distance {
+                                    // oldUnit 기준으로 변환 방향을 결정 — 이중 변환 방지
+                                    let converted = oldUnit == .km
+                                        ? goalTarget * DistanceUnit.mile.conversionFromKm
+                                        : goalTarget / DistanceUnit.mile.conversionFromKm
+                                    goalTarget = converted
+                                    SharedDataManager.shared.saveGoal(type: goalType, target: converted, unit: newUnit)
+                                }
+                                saveAll()
+                            }
+                            rowDivider
+                            Menu {
+                                Picker("", selection: $language) {
+                                    ForEach(AppLanguage.allCases, id: \.self) { lang in
+                                        Text(lang.displayName).tag(lang)
+                                    }
+                                }
+                            } label: {
+                                qRow("languages", t(.languageSection)) { rowValue(language.displayName) }
+                            }
+                            .buttonStyle(.plain)
+                            .onChange(of: language) { saveAll() }
+                            rowDivider
+                            qRow("bell", t(.quietDailyReminder)) {
+                                QuietToggle(isOn: $notificationSettings.isEnabled, accent: accentColor,
+                                            off: background.lineColor, knob: background.cardBg,
+                                            label: t(.quietDailyReminder))
+                            }
+                            .onChange(of: notificationSettings.isEnabled) {
+                                if notificationSettings.isEnabled {
+                                    NotificationManager.shared.requestAuthorization { granted in
+                                        if !granted {
+                                            notificationSettings.isEnabled = false
+                                            notifAuthStatus = t(.notifPermError)
+                                        } else {
+                                            notifAuthStatus = ""
+                                        }
+                                    }
+                                }
+                                saveAll()
+                            }
+                            if notificationSettings.isEnabled {
+                                rowDivider
+                                qRow("clock-3", t(.reminderTimeLabel)) {
+                                    // 목업처럼 값 글자만 보이고, 누르면 시스템 시간 선택기가 열린다
+                                    ZStack(alignment: .trailing) {
+                                        DatePicker("", selection: reminderTimeBinding, displayedComponents: .hourAndMinute)
+                                            .labelsHidden()
+                                            .datePickerStyle(.compact)
+                                            .tint(accentColor)
+                                        // 시스템 선택기 위를 값 글자로 덮는다 (터치는 아래 선택기로 통과)
+                                        rowValue(reminderTimeBinding.wrappedValue.formatted(date: .omitted, time: .shortened), chevron: false)
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                                            .background(background.cardBg)
+                                            .allowsHitTesting(false)
+                                    }
+                                    .fixedSize()
+                                    .clipped()
+                                    .frame(height: 21)
+                                }
+                            }
+                            if !notifAuthStatus.isEmpty {
+                                rowDivider
+                                Text(notifAuthStatus)
+                                    .font(AppFont.face(.regular, size: 12))
+                                    .foregroundColor(.red)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.vertical, 12)
                             }
                         }
 
-                        // PRO (if not unlocked)
-                        if !storeManager.isPro {
-                            settingsSection(t(.proSectionTitle)) {
-                                VStack(spacing: 0) {
-                                    VStack(alignment: .leading, spacing: 10) {
-                                        Text(t(.proTagline))
-                                            .font(.pretendard(.semiBold, size: 15))
-                                            .foregroundColor(background.mainText)
-                                        HStack(spacing: 8) {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .foregroundColor(accentColor)
-                                            Text(t(.proFeaturePhoto))
-                                                .font(.pretendard(.regular, size: 15))
-                                                .foregroundColor(background.subText)
-                                        }
-                                        HStack(spacing: 8) {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .foregroundColor(accentColor)
-                                            Text(t(.proFeatureLockWidget))
-                                                .font(.pretendard(.regular, size: 15))
-                                                .foregroundColor(background.subText)
-                                        }
+                        // CONNECTIONS
+                        qSectionHead(t(.quietConnections))
+                        qGroup {
+                            Button(action: {
+                                if HealthKitService.shared.hasRequestedAuthorization() {
+                                    showHKGuideAlert = true
+                                } else {
+                                    isReconnecting = true
+                                    HealthKitService.shared.requestAuthorization { _ in
+                                        isReconnecting = false
                                     }
-                                    .padding(.horizontal, 14).padding(.vertical, 14)
-                                    rowDivider
-                                    Button {
-                                        Task {
-                                            switch await storeManager.purchasePro() {
-                                            case .success:
-                                                WidgetCenter.shared.reloadAllTimelines()
-                                                showSettingsToast(t(.proPurchased))
-                                            case .pending:
-                                                showSettingsToast(t(.proPending))
-                                            case .unavailable:
-                                                showSettingsToast(t(.proLoadFailed))
-                                            case .failed:
-                                                showSettingsToast(t(.proPurchaseFailed))
-                                            case .cancelled:
-                                                break
-                                            }
+                                }
+                            }) {
+                                qRow("heart", "Apple Health") {
+                                    if isReconnecting {
+                                        ProgressView().controlSize(.small)
+                                    } else if HealthKitService.shared.hasRequestedAuthorization() {
+                                        HStack(spacing: 5) {
+                                            LucideIcon("check", size: 13)
+                                            Text(t(.quietConnected)).font(AppFont.face(.regular, size: 12))
                                         }
-                                    } label: {
-                                        HStack {
-                                            Spacer()
+                                        .foregroundColor(accentColor)
+                                    } else {
+                                        rowValue(t(.quietConnect))
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isReconnecting)
+                            rowDivider
+                            Button(action: onSyncHealthKit) {
+                                qRow("refresh-cw", t(.lastSyncLabel)) {
+                                    if isSyncing {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        rowValue(lastSyncText, chevron: false)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSyncing)
+                            .accessibilityHint(t(.syncWithHealthKit))
+                            rowDivider
+                            Button(action: { showSourceFilterSheet = true }) {
+                                qRow("list", L(.dataSourceButton, language)) { rowValue(sourceFilterSummary) }
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        // PRO
+                        if !storeManager.isPro {
+                            VStack(alignment: .leading, spacing: 0) {
+                                HStack {
+                                    Text(t(.quietProTitle))
+                                        .font(AppFont.face(.semiBold, size: 16))
+                                        .tracking(-0.3)
+                                        .foregroundColor(background.mainText)
+                                    Spacer()
+                                    Text("PRO")
+                                        .font(AppFont.mono(size: 11))
+                                        .tracking(0.7)
+                                        .foregroundColor(background.appBg)
+                                        .padding(.horizontal, 5).padding(.vertical, 3)
+                                        .background(RoundedRectangle(cornerRadius: 5).fill(background.mainText))
+                                }
+                                .padding(.bottom, 6)
+                                Text(t(.quietProBody))
+                                    .font(AppFont.face(.regular, size: 12))
+                                    .foregroundColor(background.subText)
+                                    .frame(maxWidth: 230, alignment: .leading)
+                                HStack(spacing: 12) {
+                                    Button(action: buyPro) {
+                                        HStack(spacing: 7) {
                                             if storeManager.purchaseInProgress {
-                                                ProgressView().tint(.white).padding(.trailing, 8)
+                                                ProgressView().tint(background.appBg).controlSize(.small)
                                             }
-                                            Text(t(.proUpgradeButton))
-                                                .font(.pretendard(.bold, size: 16))
+                                            Text(t(.proUpgradeButton)).font(AppFont.face(.medium, size: 13))
                                             if let price = storeManager.proProduct?.displayPrice {
-                                                Text(price)
-                                                    .font(.pretendard(.medium, size: 14))
+                                                Text(price).font(AppFont.face(.regular, size: 13)).opacity(0.75)
                                             }
-                                            Spacer()
                                         }
-                                        .padding(.vertical, 14)
-                                        .foregroundColor(accent.foregroundColor)
-                                        .background(accentColor)
+                                        .foregroundColor(background.appBg)
+                                        .padding(.horizontal, 13).padding(.vertical, 11)
+                                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(background.mainText))
                                     }
                                     .buttonStyle(.plain)
                                     .disabled(storeManager.purchaseInProgress)
-                                    rowDivider
-                                    Button(action: {
-                                        isRestoring = true
-                                        Task {
-                                            await storeManager.restorePurchases()
-                                            isRestoring = false
-                                            if storeManager.isPro {
-                                                WidgetCenter.shared.reloadAllTimelines()
-                                                showSettingsToast(t(.proRestored))
-                                            } else {
-                                                showSettingsToast(t(.proRestoreFailed))
-                                            }
+                                    Button(action: restorePro) {
+                                        HStack(spacing: 5) {
+                                            if isRestoring { ProgressView().controlSize(.mini) }
+                                            Text(t(.proRestoreButton)).font(AppFont.face(.regular, size: 12))
                                         }
-                                    }) {
-                                        HStack(spacing: 12) {
-                                            settingsIcon("arrow.clockwise", Color(hex: "#6B7280"))
-                                            Text(t(.proRestoreButton))
-                                                .font(.pretendard(.regular, size: 16))
-                                                .foregroundColor(background.mainText)
-                                            Spacer()
-                                            if isRestoring { ProgressView() }
-                                        }
-                                        .padding(.horizontal, 14).padding(.vertical, 13)
+                                        .foregroundColor(background.subText)
                                     }
                                     .buttonStyle(.plain)
                                     .disabled(isRestoring)
                                 }
+                                .padding(.top, 14)
+                            }
+                            .padding(.horizontal, 18).padding(.vertical, 17)
+                            .background(RoundedRectangle(cornerRadius: QuietStyle.cardRadius, style: .continuous)
+                                .fill(tokens.accentSurfaceOnPaper))
+                            .padding(.top, 21)
+                        }
+
+                        // WIDGET
+                        qSectionHead(t(.settingSectionWidget))
+                        qGroup {
+                            NavigationLink {
+                                WidgetDesignPickerView(
+                                    selectedDesign: $selectedWidgetDesign,
+                                    accent: accentColor,
+                                    bg: background,
+                                    language: language,
+                                    onChanged: saveAll
+                                )
+                            } label: {
+                                qRow("square.grid.2x2", t(.widgetDesignSection)) {
+                                    rowValue(selectedWidgetDesign.localizedLabel(lang: language))
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            rowDivider
+                            if storeManager.isPro {
+                                NavigationLink {
+                                    PhotoGalleryView(accentColor: accentColor, bg: background, language: language)
+                                } label: {
+                                    qRow("photo.on.rectangle", t(.widgetBgSelectPhoto)) {
+                                        HStack(spacing: 5) {
+                                            if let thumb = widgetBgPreview {
+                                                Image(uiImage: thumb)
+                                                    .resizable().scaledToFill()
+                                                    .frame(width: 36, height: 17).clipped()
+                                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                                            }
+                                            rowValue("")
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                qRow("photo.on.rectangle", t(.widgetBgSelectPhoto)) {
+                                    HStack(spacing: 5) {
+                                        LucideIcon("lock-keyhole", size: 13)
+                                        Text("Pro").font(AppFont.face(.regular, size: 12))
+                                    }
+                                    .foregroundColor(background.subText)
+                                }
+                                .opacity(0.65)
                             }
                         }
 
                         // ABOUT
-                        settingsSection(t(.settingSectionAbout)) {
-                            VStack(spacing: 0) {
-                                HStack(spacing: 12) {
-                                    settingsIcon("info.circle.fill", Color(hex: "#6B7280"))
-                                    Text(t(.versionLabel))
-                                        .font(.pretendard(.regular, size: 16))
-                                        .foregroundColor(background.mainText)
-                                    Spacer()
-                                    Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "-")
-                                        .font(.pretendard(.regular, size: 14))
-                                        .foregroundColor(background.subText)
-                                }
-                                .padding(.horizontal, 14).padding(.vertical, 13)
-                                if storeManager.isPro {
-                                    rowDivider
-                                    HStack(spacing: 12) {
-                                        settingsIcon("crown.fill", Color(hex: "#F59E0B"))
-                                        Text(t(.proUnlocked))
-                                            .font(.pretendard(.regular, size: 16))
-                                            .foregroundColor(accentColor)
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal, 14).padding(.vertical, 13)
-                                }
-                                rowDivider
-                                Button(action: { showOnboarding = true }) {
-                                    HStack(spacing: 12) {
-                                        settingsIcon("play.circle.fill", Color(hex: "#0EA5E9"))
-                                        Text(t(.replayTutorial))
-                                            .font(.pretendard(.regular, size: 16))
-                                            .foregroundColor(background.mainText)
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(background.inkOff)
-                                    }
-                                    .padding(.horizontal, 14).padding(.vertical, 13)
-                                }
-                                .buttonStyle(.plain)
-                                rowDivider
-                                Button(action: {
-                                    WidgetCenter.shared.reloadAllTimelines()
-                                    showSettingsToast(t(.widgetRefreshed))
-                                }) {
-                                    HStack(spacing: 12) {
-                                        settingsIcon("arrow.clockwise.circle", Color(hex: "#04B249"))
-                                        Text(t(.forceRefreshWidget))
-                                            .font(.pretendard(.regular, size: 16))
-                                            .foregroundColor(background.mainText)
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal, 14).padding(.vertical, 13)
-                                }
-                                .buttonStyle(.plain)
-                                rowDivider
-                                Button(action: { showResetConfirm = true }) {
-                                    HStack(spacing: 12) {
-                                        settingsIcon("trash.fill", Color(hex: "#EF4444"))
-                                        Text(t(.resetDataButton))
-                                            .font(.pretendard(.regular, size: 16))
-                                            .foregroundColor(Color(hex: "#EF4444"))
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal, 14).padding(.vertical, 13)
-                                }
-                                .buttonStyle(.plain)
+                        qSectionHead(t(.settingSectionAbout))
+                        qGroup {
+                            qRow("info.circle", t(.versionLabel)) {
+                                rowValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "-", chevron: false)
                             }
+                            if storeManager.isPro {
+                                rowDivider
+                                qRow("crown", t(.proUnlocked), titleColor: accentColor) { EmptyView() }
+                            }
+                            rowDivider
+                            Button(action: { showOnboarding = true }) {
+                                qRow("play.circle", t(.replayTutorial)) { rowValue("") }
+                            }
+                            .buttonStyle(.plain)
+                            rowDivider
+                            Button(action: {
+                                WidgetCenter.shared.reloadAllTimelines()
+                                showSettingsToast(t(.widgetRefreshed))
+                            }) {
+                                qRow("arrow.clockwise.circle", t(.forceRefreshWidget)) { EmptyView() }
+                            }
+                            .buttonStyle(.plain)
+                            rowDivider
+                            Button(action: { showResetConfirm = true }) {
+                                qRow("trash", t(.resetDataButton), titleColor: Color(hex: "#C0392B")) { EmptyView() }
+                            }
+                            .buttonStyle(.plain)
                         }
+
+                        Text(t(.quietFooter))
+                            .font(AppFont.mono(size: 11))
+                            .tracking(0.5)
+                            .foregroundColor(background.subText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 20)
+                            .padding(.bottom, 20)
 
                         Color.clear.frame(height: tabBarHeight)
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 20)
                     .padding(.top, 8)
                 }
             }
@@ -1884,7 +2069,8 @@ struct SettingsTabView: View {
                 widgetBgPreview = SharedDataManager.shared.loadWidgetBackgroundImage()
             }
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: { showLocalHelpSheet = true }) {
@@ -1919,7 +2105,7 @@ struct SettingsTabView: View {
             .overlay(alignment: .bottom) {
                 if settingsShowToast {
                     Text(settingsToastMsg)
-                        .font(.pretendard(.medium, size: 14))
+                        .font(AppFont.face(.medium, size: 14))
                         .foregroundColor(.white)
                         .padding(.horizontal, 24).padding(.vertical, 12)
                         .background(Color.black.opacity(0.78))
@@ -2438,6 +2624,9 @@ struct CalendarView: View {
     let distanceUnit: DistanceUnit
     let appLanguage: AppLanguage
     let allSessions: [RunSession]
+    let goalType: GoalType
+    let goalTarget: Double
+    var goalHistory: [GoalHistoryEntry] = []
     var tabBarHeight: CGFloat = 88
 
     @State private var selectedDate: Date = Date()
@@ -2456,97 +2645,74 @@ struct CalendarView: View {
                 cBg.ignoresSafeArea()
 
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 12) {
-                        monthPicker
-
-                        VStack(spacing: 12) {
+                    VStack(spacing: 0) {
+                        QuietPageHeader(title: t(.quietCalendarTitle), subtitle: t(.quietCalendarSubtitle))
+                            .padding(.bottom, 14.1)
+                        VStack(spacing: 0) {
+                            monthPicker
+                                .padding(.horizontal, 3)
+                                .padding(.bottom, 10.3)
                             weekdayHeader
+                                .padding(.top, 4)
+                                .padding(.bottom, 12.3)
                             calendarGrid
                             calendarLegend
+                                .padding(.horizontal, 3)
+                                .padding(.top, 14.7)
                         }
-                        .padding(16)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16)
-                                .fill(cCard)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 16)
-                                        .stroke(themeBackground.isDark ? Color.white.opacity(0.05) : Color(hex: "#0D1220").opacity(0.04), lineWidth: 1)
-                                )
-                        )
-                        .padding(.horizontal, 16)
+                        .padding(.top, 16)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 13)
+                        .background(cCard, in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
 
-                        streakCard
-                            .padding(.horizontal, 16)
+                        monthSummary
+                            .padding(.top, 18)
 
                         selectedDateSessions
-                            .padding(.horizontal, 16)
+                            .padding(.top, 23.3)
 
                         Color.clear.frame(height: tabBarHeight + 8)
                     }
+                    .padding(.horizontal, 20)
                     .padding(.top, 4)
                 }
                 .background(cBg)
             }
             .navigationTitle("Calendar")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .preferredColorScheme(themeBackground.colorScheme)
             .onAppear { focusLastWorkoutOfMonth() }
             .onChange(of: displayMonth) { focusLastWorkoutOfMonth() }
+            .onChange(of: allSessions.count) { focusLastWorkoutOfMonth() }
         }
     }
 
     private var monthPicker: some View {
-        let shadowColor: Color = themeBackground.isDark ? .black.opacity(0.4) : Color(hex: "#0D1220").opacity(0.04)
-        let borderColor: Color = themeBackground.isDark ? .white.opacity(0.05) : Color(hex: "#0D1220").opacity(0.04)
-
-        return HStack {
-            Button(action: previousMonth) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(cText)
-                    .frame(width: 36, height: 36)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(cCard)
-                            .shadow(color: shadowColor, radius: 2, x: 0, y: 1)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderColor, lineWidth: 1))
-                    )
-            }
-            .buttonStyle(.plain)
-
-            Spacer()
-
+        HStack {
             Text(monthYearString(displayMonth))
-                .font(.pretendard(.bold, size: 16))
-                .foregroundColor(cText)
-
+                .font(AppFont.face(.medium, size: 15))
+                .foregroundStyle(cText)
             Spacer()
-
-            Button(action: nextMonth) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(canGoToNextMonth() ? cText : themeBackground.inkOff)
-                    .frame(width: 36, height: 36)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(cCard)
-                            .shadow(color: shadowColor, radius: 2, x: 0, y: 1)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderColor, lineWidth: 1))
-                    )
+            HStack(spacing: 14) {
+                Button(action: previousMonth) { LucideIcon("chevron-left", size: 16).frame(height: 30).contentShape(Rectangle()) }
+                    .accessibilityLabel(t(.sharePrevious))
+                Button(action: nextMonth) { LucideIcon("chevron-right", size: 16).frame(height: 30).contentShape(Rectangle()) }
+                    .accessibilityLabel(t(.shareNext))
+                    .disabled(!canGoToNextMonth())
+                    .opacity(canGoToNextMonth() ? 1 : 0.35)
             }
-            .buttonStyle(.plain)
-            .disabled(!canGoToNextMonth())
+            .foregroundStyle(cSub)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
+        .buttonStyle(.plain)
     }
 
     private var weekdayHeader: some View {
         let labels = weekdayLabels()
-        return HStack(spacing: 0) {
-            ForEach(labels, id: \.self) { label in
+        return HStack(spacing: 4) {
+            ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
                 Text(label)
-                    .font(.pretendard(.semiBold, size: 11))
+                    .font(AppFont.face(.regular, size: 11))
                     .foregroundColor(cSub)
                     .frame(maxWidth: .infinity)
             }
@@ -2555,160 +2721,157 @@ struct CalendarView: View {
 
     private var calendarGrid: some View {
         let days = getDaysInMonth()
+        let tokens = ThemeTokens(background: themeBackground, accent: themeAccent)
         let cols = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
         return LazyVGrid(columns: cols, spacing: 4) {
             ForEach(days, id: \.id) { day in
                 if let date = day.date {
                     let km = distanceKm(for: date)
                     let isSelected = isSameDay(date, selectedDate)
-                    let isRunDay = isToday(date)
-
-                    ZStack(alignment: .topTrailing) {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(intensityColor(km: km))
-
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(cAccent, lineWidth: 2)
-                        }
-
-                        Text("\(day.number)")
-                            .font(.pretendard(isRunDay ? .bold : .medium, size: 13))
-                            .foregroundColor(textColorForIntensity(km: km))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                        if isToday(date) {
+                    Button { selectedDate = date } label: {
+                        VStack(spacing: 4) {
+                            Text("\(day.number)")
+                                .font(AppFont.face(isSelected ? .semiBold : .regular, size: 12))
                             Circle()
-                                .fill(cAccent)
-                                .frame(width: 5, height: 5)
-                                .padding(4)
+                                .fill(km > 0 ? (isSelected ? tokens.accentForeground : cAccent) : .clear)
+                                .frame(width: 3, height: 3)
                         }
+                        .foregroundStyle(isSelected ? tokens.accentForeground : cText)
+                        .frame(maxWidth: .infinity, minHeight: 39)
+                        .background(isSelected ? cAccent : (km > 0 ? tokens.accentSurfaceOnCard : .clear),
+                                    in: RoundedRectangle(cornerRadius: 12))
+                        .contentShape(Rectangle())
                     }
-                    .frame(height: 44)
-                    .contentShape(Rectangle())
-                    .onTapGesture { selectedDate = date }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 } else {
-                    Color.clear.frame(height: 44)
+                    Color.clear.frame(height: 39)
                 }
             }
         }
+    }
+
+    private var monthSessions: [RunSession] {
+        allSessions.filter { Calendar.current.isDate($0.date, equalTo: displayMonth, toGranularity: .month) }
     }
 
     private var calendarLegend: some View {
-        let levels: [(color: Color, label: String)] = [
-            (themeBackground.grayBg, t(.calLegendRest)),
-            (cAccent.opacity(0.25),  "< 3\(distanceUnit.symbol)"),
-            (cAccent.opacity(0.55),  "< 6\(distanceUnit.symbol)"),
-            (cAccent,                "6+\(distanceUnit.symbol)"),
-        ]
-        return HStack(spacing: 12) {
-            ForEach(Array(levels.enumerated()), id: \.offset) { _, item in
-                HStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(item.color)
-                        .frame(width: 12, height: 12)
-                    Text(item.label)
-                        .font(.pretendard(.medium, size: 10))
-                        .foregroundColor(cSub)
-                }
+        let activeDays = Set(monthSessions.map { Calendar.current.component(.day, from: $0.date) }).count
+        return HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Circle().fill(cAccent).frame(width: 5, height: 5)
+                Text(t(.quietRunningDay))
             }
             Spacer()
+            Text(String(format: t(.quietActiveDaysFmt), activeDays))
+        }
+        .font(AppFont.caption())
+        .foregroundStyle(cSub)
+    }
+
+    private var monthSummary: some View {
+        let sessions = monthSessions
+        let totals = ShareTotals(sessions)
+        let goal = SharedDataManager.resolvedGoal(for: displayMonth, history: goalHistory,
+            currentType: goalType, currentTarget: goalTarget, unit: distanceUnit)
+        let progress = ShareGoalProgress.make(type: goal.type, target: goal.target, totals: totals, unit: distanceUnit)
+        return HStack(alignment: .top) {
+            calendarStat(String(format: "%.1f", totals.distanceKm * distanceUnit.conversionFromKm), unit: distanceUnit.symbol,
+                         label: t(.dashboardTotalDistance))
+            Spacer(minLength: 8)
+            calendarStat("\(sessions.count)", unit: t(.quietRunsUnit), label: t(.thisMonthActivities))
+            Spacer(minLength: 8)
+            calendarStat("\(progress.percent)", unit: "%", label: t(.quietGoalLabel))
+        }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .background(ThemeTokens(background: themeBackground, accent: themeAccent).accentSurface,
+                    in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func calendarStat(_ value: String, unit: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(AppFont.caption()).foregroundStyle(cSub).lineLimit(1).minimumScaleFactor(0.7)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(value).font(AppFont.scaled(.semiBold, size: 18, relativeTo: .title2)).tracking(-0.6).foregroundStyle(cText)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                if !unit.isEmpty { Text(unit).font(AppFont.caption()).foregroundStyle(cSub) }
+            }
         }
     }
 
-    private var streakCard: some View {
-        let streak = currentStreak()
-        return HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(cAccent.opacity(themeBackground.isDark ? 0.2 : 0.12))
-                    .frame(width: 40, height: 40)
-                Image(systemName: "flame.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(cAccent)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .lastTextBaseline, spacing: 4) {
-                    Text("\(streak)")
-                        .font(.pretendard(.bold, size: 22))
-                        .foregroundColor(cText)
-                    Text(streak == 1 ? t(.calStreakDay) : t(.calStreakDays))
-                        .font(.pretendard(.medium, size: 12))
-                        .foregroundColor(cSub)
-                }
-                Text(t(.calStreakLabel))
-                    .font(.pretendard(.medium, size: 11))
-                    .foregroundColor(cSub)
-            }
-            Spacer()
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(cCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(themeBackground.isDark ? Color.white.opacity(0.05) : Color(hex: "#0D1220").opacity(0.04), lineWidth: 1)
-                )
-        )
+    /// Run number within its month (oldest = 1), as in the Log
+    private func monthRunNumber(_ session: RunSession) -> Int {
+        let cal = Calendar.current
+        let month = allSessions.filter { cal.isDate($0.date, equalTo: session.date, toGranularity: .month) }
+            .sorted { $0.date < $1.date }
+        return (month.firstIndex { $0.id == session.id } ?? 0) + 1
     }
 
     private var selectedDateSessions: some View {
         let sessions = sessionsForSelectedDate
         let f = DateFormatter()
         f.locale = appLanguage.locale
-        f.dateFormat = L(.shortDateFormat, appLanguage)
+        f.setLocalizedDateFormatFromTemplate("EEEMMMMd")
         let dateLabel = f.string(from: selectedDate)
 
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(dateLabel)
-                .font(.pretendard(.semiBold, size: 13))
-                .foregroundColor(cSub)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(dateLabel)
+                    .font(AppFont.face(.semiBold, size: 15))
+                    .tracking(-0.3)
+                    .foregroundColor(cText)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if !sessions.isEmpty {
+                    Text(sessions.count == 1 ? t(.dayRunsTitleOne) : String(format: t(.dayRunsTitleFmt), sessions.count))
+                        .font(AppFont.caption())
+                        .foregroundColor(cSub)
+                }
+            }
 
             if sessions.isEmpty {
-                HStack {
-                    Spacer()
-                    VStack(spacing: 6) {
-                        Image(systemName: "moon.zzz")
-                            .font(.system(size: 22))
-                            .foregroundColor(themeBackground.inkOff)
-                        Text(t(.calRestDay))
-                            .font(.pretendard(.medium, size: 13))
-                            .foregroundColor(themeBackground.inkOff)
-                    }
-                    .padding(.vertical, 28)
-                    Spacer()
-                }
-                .background(
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(themeBackground.cardSoft)
-                )
+                Text(t(.quietNoRunsDay))
+                    .font(AppFont.callout())
+                    .foregroundColor(cSub)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 22)
+                    .padding(.horizontal, 16)
+                    .background(cCard, in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
             } else {
-                ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
-                    NavigationLink {
-                        RunSessionDetailView(
-                            session: session,
-                            runNumber: index + 1,
-                            distanceUnit: distanceUnit,
-                            appLanguage: appLanguage,
-                            themeAccent: themeAccent,
-                            themeBackground: themeBackground
-                        )
-                    } label: {
-                        RunSessionCard(
-                            session: session,
-                            runNumber: index + 1,
-                            distanceUnit: distanceUnit,
-                            language: appLanguage,
-                            themeBackground: themeBackground,
-                            cAccent: cAccent,
-                            cCard: cCard,
-                            cText: cText,
-                            cSub: cSub
-                        )
+                VStack(spacing: 0) {
+                    ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
+                        NavigationLink {
+                            RunSessionDetailView(
+                                session: session,
+                                runNumber: monthRunNumber(session),
+                                distanceUnit: distanceUnit,
+                                appLanguage: appLanguage,
+                                themeAccent: themeAccent,
+                                themeBackground: themeBackground,
+                                backLabel: "Calendar"
+                            )
+                        } label: {
+                            RunSessionCard(
+                                session: session,
+                                runNumber: monthRunNumber(session),
+                                distanceUnit: distanceUnit,
+                                language: appLanguage,
+                                themeBackground: themeBackground,
+                                cAccent: cAccent, cCard: cCard, cText: cText, cSub: cSub,
+                                grouped: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        if index < sessions.count - 1 {
+                            Rectangle().fill(themeBackground.lineColor).frame(height: 1)
+                        }
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal, 15)
+                .background(cCard, in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
             }
         }
     }
@@ -2746,23 +2909,6 @@ struct CalendarView: View {
         return allSessions
             .filter { cal.dateComponents([.year, .month, .day], from: $0.date) == comps }
             .reduce(0) { $0 + $1.distanceKm }
-    }
-
-    private func intensityColor(km: Double) -> Color {
-        if km <= 0 { return themeBackground.grayBg }
-        let displayKm = km * distanceUnit.conversionFromKm
-        if displayKm < 3  { return cAccent.opacity(0.25) }
-        if displayKm < 6  { return cAccent.opacity(0.55) }
-        return cAccent
-    }
-
-    private func textColorForIntensity(km: Double) -> Color {
-        if km <= 0 { return cText }
-        let displayKm = km * distanceUnit.conversionFromKm
-        // Low intensity: accent color text is more readable than white on light accent
-        if displayKm < 3 { return themeBackground.isDark ? .white.opacity(0.9) : cAccent }
-        // Medium & high: white always readable on 0.55+ opacity
-        return .white
     }
 
     private func isSameDay(_ a: Date, _ b: Date) -> Bool {
