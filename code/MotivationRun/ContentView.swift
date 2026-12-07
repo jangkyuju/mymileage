@@ -2178,6 +2178,8 @@ struct WidgetDesignPickerView: View {
     var onChanged: () -> Void
 
     @State private var smallDesign: SmallWidgetDesign = SharedDataManager.shared.getSmallWidgetDesign()
+    /// 홈 화면에 올라가 있는 위젯 크기 (nil = 아직 확인 전)
+    @State private var installedFamilies: Set<WidgetFamily>?
 
     private var data: QuietWidgetData {
         let mgr = SharedDataManager.shared
@@ -2219,6 +2221,8 @@ struct WidgetDesignPickerView: View {
                 }
             } header: {
                 Text(L(.widgetSizeMedium, language))
+            } footer: {
+                notAddedFooter(.systemMedium)
             }
 
             Section {
@@ -2239,11 +2243,45 @@ struct WidgetDesignPickerView: View {
             } header: {
                 Text(L(.widgetSizeSmall, language))
             } footer: {
-                Text(L(.widgetLargeFooter, language))
+                notAddedFooter(.systemSmall)
+            }
+
+            Section {
+                row(label: L(.widgetDesignMonth, language), selected: isPro, locked: !isPro) {
+                } preview: {
+                    QuietWidgetPreview(size: .large, palette: p, scale: 0.3) {
+                        QuietLargeWidget(d: d, p: p)
+                    }
+                    .frame(width: 364 * 0.3, alignment: .leading)
+                }
+            } header: {
+                Text(L(.widgetSizeLarge, language))
+            } footer: {
+                notAddedFooter(.systemLarge)
             }
         }
         .navigationTitle(L(.widgetDesignSection, language))
         .navigationBarTitleDisplayMode(.inline)
+        .task { refreshInstalledFamilies() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            refreshInstalledFamilies()
+        }
+    }
+
+    /// 그 크기의 위젯이 홈 화면에 없으면 추가 방법을 안내한다.
+    @ViewBuilder private func notAddedFooter(_ family: WidgetFamily) -> some View {
+        if let installed = installedFamilies, !installed.contains(family) {
+            Label(L(.widgetNotAdded, language), systemImage: "plus.square.dashed")
+                .font(.footnote)
+        }
+    }
+
+    private func refreshInstalledFamilies() {
+        WidgetCenter.shared.getCurrentConfigurations { result in
+            guard case .success(let infos) = result else { return }
+            let families = Set(infos.filter { $0.kind == "MotivationRunWidget" }.map(\.family))
+            DispatchQueue.main.async { installedFamilies = families }
+        }
     }
 
     private func row<P: View>(label: String, selected: Bool, locked: Bool,

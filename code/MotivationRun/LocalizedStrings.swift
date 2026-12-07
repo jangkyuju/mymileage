@@ -123,7 +123,7 @@ enum LK: String {
     case tabSettings
     // Widget design
     case widgetDesignSection
-    case widgetDesignTotal, widgetDesignProgress, widgetDesignPlan, widgetDesignCalendar, widgetDesignDailyBars, widgetDesignGoalPace, widgetDesignRing, widgetLast7Days, widgetGoal, widgetPerRun, widgetRunDaysFmt, widgetRunDays, widgetOfGoalFmt, widgetToGoFmt, widgetBehindPaceFmt, widgetAheadPaceFmt, widgetOnPace, widgetSizeSmall, widgetSizeMedium, widgetLargeFooter, widgetProOnly
+    case widgetDesignTotal, widgetDesignProgress, widgetDesignPlan, widgetDesignCalendar, widgetDesignDailyBars, widgetDesignGoalPace, widgetDesignRing, widgetLast7Days, widgetGoal, widgetPerRun, widgetRunDaysFmt, widgetRunDays, widgetOfGoalFmt, widgetToGoFmt, widgetBehindPaceFmt, widgetAheadPaceFmt, widgetOnPace, widgetSizeSmall, widgetSizeMedium, widgetLargeFooter, widgetProOnly, widgetSizeLarge, widgetDesignMonth, widgetNotAdded
     // Dashboard — month navigation & summary
     case dashboardTotalDistance
     case dashboardTotalDuration
@@ -309,7 +309,7 @@ enum LK: String {
     case shareLayoutA11yFmt
     case sharePositionFmt
     case sharePreviewA11yFmt, shareClosePreview
-    case shareChoosePhoto, shareChangePhoto, shareAdjustHint, shareApplyLayout, shareAction, shareSavePhoto, shareBackToAdjust, sharePhotoLoadFailed, shareCloseEditor
+    case shareChoosePhoto, shareChangePhoto, shareAdjustHint, shareApplyLayout, shareAction, shareSavePhoto, shareBackToAdjust, sharePhotoLoadFailed, shareCloseEditor, shareLayoutHint
     case shareThisRunA11y
 }
 
@@ -476,6 +476,9 @@ private enum Strings {
             .widgetSizeMedium: "Medium",
             .widgetLargeFooter: "The large widget shows your month overview (Pro).",
             .widgetProOnly: "Pro",
+            .widgetSizeLarge: "Large",
+            .widgetDesignMonth: "Month overview",
+            .widgetNotAdded: "Not on your Home Screen yet. Long-press the Home Screen, tap Edit › Add Widget › MyMileage, and swipe to this size.",
             .dashboardTotalDistance: "Distance",
             .dashboardTotalDuration:"Duration",
             .dashboardTotalCalories:"Calories",
@@ -647,6 +650,7 @@ private enum Strings {
             .shareChoosePhoto: "Choose photo",
             .shareChangePhoto: "Change photo",
             .shareAdjustHint: "Drag to move · pinch to zoom",
+            .shareLayoutHint: "Pinch to resize the layout · drag to move it",
             .shareApplyLayout: "Place layout",
             .shareAction: "Share",
             .shareSavePhoto: "Save",
@@ -810,6 +814,9 @@ private enum Strings {
             .widgetSizeMedium: "중간",
             .widgetLargeFooter: "큰 위젯은 이달 한눈에 보기를 보여줘요 (Pro).",
             .widgetProOnly: "Pro",
+            .widgetSizeLarge: "큰 위젯",
+            .widgetDesignMonth: "이달 한눈에",
+            .widgetNotAdded: "아직 홈 화면에 없어요. 홈 화면을 길게 누르고 편집 › 위젯 추가 › MyMileage에서 이 크기를 골라 추가하세요.",
             .dashboardTotalDistance: "거리",
             .dashboardTotalDuration:"시간",
             .dashboardTotalCalories:"칼로리",
@@ -981,6 +988,7 @@ private enum Strings {
             .shareChoosePhoto: "사진 고르기",
             .shareChangePhoto: "사진 바꾸기",
             .shareAdjustHint: "드래그로 이동 · 두 손가락으로 확대",
+            .shareLayoutHint: "두 손가락으로 레이아웃 크기 조절 · 드래그로 이동",
             .shareApplyLayout: "레이아웃 올리기",
             .shareAction: "공유",
             .shareSavePhoto: "저장",
@@ -1144,6 +1152,9 @@ private enum Strings {
             .widgetSizeMedium: "Mittel",
             .widgetLargeFooter: "Das große Widget zeigt deinen Monatsüberblick (Pro).",
             .widgetProOnly: "Pro",
+            .widgetSizeLarge: "Groß",
+            .widgetDesignMonth: "Monatsüberblick",
+            .widgetNotAdded: "Noch nicht auf dem Home-Bildschirm. Halte den Home-Bildschirm gedrückt, tippe auf Bearbeiten › Widget hinzufügen › MyMileage und wische zu dieser Größe.",
             .dashboardTotalDistance: "Distanz",
             .dashboardTotalDuration:"Dauer",
             .dashboardTotalCalories:"Kalorien",
@@ -1315,6 +1326,7 @@ private enum Strings {
             .shareChoosePhoto: "Foto wählen",
             .shareChangePhoto: "Foto ändern",
             .shareAdjustHint: "Ziehen zum Verschieben · mit zwei Fingern zoomen",
+            .shareLayoutHint: "Mit zwei Fingern Größe ändern · ziehen zum Verschieben",
             .shareApplyLayout: "Layout platzieren",
             .shareAction: "Teilen",
             .shareSavePhoto: "Sichern",
@@ -1478,6 +1490,9 @@ private enum Strings {
             .widgetSizeMedium: "Moyen",
             .widgetLargeFooter: "Le grand widget affiche l’aperçu du mois (Pro).",
             .widgetProOnly: "Pro",
+            .widgetSizeLarge: "Grand",
+            .widgetDesignMonth: "Aperçu du mois",
+            .widgetNotAdded: "Pas encore sur l’écran d’accueil. Touchez longuement l’écran d’accueil, puis Modifier › Ajouter un widget › MyMileage, et balayez jusqu’à cette taille.",
             .dashboardTotalDistance: "Distance",
             .dashboardTotalDuration:"Durée",
             .dashboardTotalCalories:"Calories",
@@ -1649,6 +1664,7 @@ private enum Strings {
             .shareChoosePhoto: "Choisir une photo",
             .shareChangePhoto: "Changer de photo",
             .shareAdjustHint: "Glisser pour déplacer · pincer pour zoomer",
+            .shareLayoutHint: "Pincer pour redimensionner · glisser pour déplacer",
             .shareApplyLayout: "Placer la mise en page",
             .shareAction: "Partager",
             .shareSavePhoto: "Enregistrer",
@@ -1812,6 +1828,9 @@ private enum Strings {
             .widgetSizeMedium: "中",
             .widgetLargeFooter: "大号小组件显示本月概览（Pro）。",
             .widgetProOnly: "Pro",
+            .widgetSizeLarge: "大号",
+            .widgetDesignMonth: "本月概览",
+            .widgetNotAdded: "主屏幕上还没有此尺寸。长按主屏幕，点按“编辑”›“添加小组件”›MyMileage，然后滑到此尺寸。",
             .dashboardTotalDistance: "距离",
             .dashboardTotalDuration:"时长",
             .dashboardTotalCalories:"卡路里",
@@ -1983,6 +2002,7 @@ private enum Strings {
             .shareChoosePhoto: "选择照片",
             .shareChangePhoto: "更换照片",
             .shareAdjustHint: "拖动移动 · 双指缩放",
+            .shareLayoutHint: "双指缩放布局 · 拖动移动",
             .shareApplyLayout: "放上布局",
             .shareAction: "分享",
             .shareSavePhoto: "存储",
@@ -2146,6 +2166,9 @@ private enum Strings {
             .widgetSizeMedium: "Mediano",
             .widgetLargeFooter: "El widget grande muestra el resumen del mes (Pro).",
             .widgetProOnly: "Pro",
+            .widgetSizeLarge: "Grande",
+            .widgetDesignMonth: "Resumen del mes",
+            .widgetNotAdded: "Aún no está en tu pantalla de inicio. Mantén pulsada la pantalla de inicio, toca Editar › Añadir widget › MyMileage y desliza hasta este tamaño.",
             .dashboardTotalDistance: "Distancia",
             .dashboardTotalDuration:"Duración",
             .dashboardTotalCalories:"Calorías",
@@ -2317,6 +2340,7 @@ private enum Strings {
             .shareChoosePhoto: "Elegir foto",
             .shareChangePhoto: "Cambiar foto",
             .shareAdjustHint: "Arrastra para mover · pellizca para ampliar",
+            .shareLayoutHint: "Pellizca para cambiar el tamaño · arrastra para mover",
             .shareApplyLayout: "Colocar diseño",
             .shareAction: "Compartir",
             .shareSavePhoto: "Guardar",
