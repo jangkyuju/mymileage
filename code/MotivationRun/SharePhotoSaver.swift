@@ -15,14 +15,23 @@ import UniformTypeIdentifiers
 enum SharePhotoSaver {
     /// ShareView.onSave에 그대로 넘기는 저장 함수
     static func save(png: Data) async -> ShareSaveResult {
+        await save(data: png, type: .png)
+    }
+
+    /// 사진 배경 위에 레이아웃을 올린 공유 이미지 (JPEG)
+    static func save(jpeg: Data) async -> ShareSaveResult {
+        await save(data: jpeg, type: .jpeg)
+    }
+
+    private static func save(data: Data, type: UTType) async -> ShareSaveResult {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { return .denied }
         do {
             try await PHPhotoLibrary.shared().performChanges {
                 let options = PHAssetResourceCreationOptions()
-                options.uniformTypeIdentifier = UTType.png.identifier
-                options.originalFilename = fileName()
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: png, options: options)
+                options.uniformTypeIdentifier = type.identifier
+                options.originalFilename = fileName(ext: type.preferredFilenameExtension ?? "png")
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: options)
             }
             return .saved
         } catch {
@@ -32,10 +41,10 @@ enum SharePhotoSaver {
     }
 
     /// MyMileage-20261009-0712.png
-    static func fileName(date: Date = Date()) -> String {
+    static func fileName(date: Date = Date(), ext: String = "png") -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd-HHmm"
-        return "MyMileage-\(f.string(from: date)).png"
+        return "MyMileage-\(f.string(from: date)).\(ext)"
     }
 }

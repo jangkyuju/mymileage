@@ -287,6 +287,79 @@ private struct QBars: View {
     }
 }
 
+/// 막대 그래프 y축: 0 · 중간 · 최대 세 눈금 (사용자 단위 값)
+enum QAxis {
+    static let labelWidth: CGFloat = 14
+
+    /// 최댓값보다 크거나 같은 1·2·2.5·5·10 × 10ⁿ 중 가장 작은 값 (짝수 등분이 깔끔하게 떨어지도록)
+    static func niceMax(_ v: Double) -> Double {
+        guard v > 0 else { return 10 }
+        let mag = pow(10, floor(log10(v)))
+        for step in [1.0, 2, 2.5, 4, 5, 6, 8, 10] where step * mag >= v - 1e-9 {
+            return step * mag
+        }
+        return 10 * mag
+    }
+
+    static func ticks(_ max: Double) -> [Double] { [max, max / 2, 0] }
+
+    static func label(_ v: Double) -> String {
+        v == v.rounded() ? "\(Int(v))" : String(format: "%.1f", v)
+    }
+}
+
+private struct QAxisLabels: View {
+    let ticks: [Double]
+    let max: Double
+    let height: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            ForEach(Array(ticks.enumerated()), id: \.offset) { _, t in
+                Text(QAxis.label(t))
+                    .font(QF.mono(5.5)).opacity(0.55)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(width: q(QAxis.labelWidth), height: q(8), alignment: .trailing)
+                    .offset(y: q(height * (1 - t / max) - 4))
+            }
+        }
+        .frame(width: q(QAxis.labelWidth), height: q(height), alignment: .topTrailing)
+    }
+}
+
+/// 막대 뒤 옅은 점선 눈금선 (최대 · 중간)
+private struct QGridLines: View {
+    let count: Int
+    let height: CGFloat
+    @Environment(\.shareInk) private var ink
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { _ in
+                Rectangle()
+                    .fill(.clear)
+                    .frame(height: q(height) / CGFloat(count), alignment: .top)
+                    .overlay(alignment: .top) {
+                        Line().stroke(ink.fg.opacity(0.18), style: StrokeStyle(lineWidth: q(0.5), dash: [q(2), q(2)]))
+                            .frame(height: q(0.5))
+                    }
+            }
+        }
+        .frame(height: q(height), alignment: .top)
+        .padding(.bottom, q(1)) // QBars 아래 기준선(QRule) 두께만큼
+        .allowsHitTesting(false)
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            var p = Path()
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            return p
+        }
+    }
+}
+
 /// 143×110 (디자인 px) 누적 선 그래프
 private struct QLineChart: View {
     /// 디자인 좌표 (0…143, 0…110)
@@ -1176,18 +1249,33 @@ private struct QuietYearCard: View {
     var body: some View {
         switch layout {
         case .y2:
-            let top = p.months.map(\.distanceKm).max() ?? 0
+            // y축 눈금은 사용자 단위(km/mi) 기준의 깔끔한 값으로 잡는다
+            let conv = ctx.unit.conversionFromKm
+            let axisMax = QAxis.niceMax(((p.months.map(\.distanceKm).max() ?? 0) * conv))
             let best = bestMonthIndex
             QStack(gap: 8) {
-                QKick(text: year).padding(.bottom, q(4))
-                QBars(bars: p.months.enumerated().map { (i, m) -> QBar in
-                    if m.isFuture { return QBar(height: 2, opacity: 0.25) }
-                    return QBar(height: m.distanceKm > 0 && top > 0 ? m.distanceKm / top * 116 : 2,
-                                opacity: i == best && m.distanceKm > 0 ? 1 : 0.5)
-                }, height: 120, gap: 4)
+                QKick(text: "\(year) · \(ctx.unitUpper)").padding(.bottom, q(4))
+                HStack(alignment: .top, spacing: q(4)) {
+                    QAxisLabels(ticks: QAxis.ticks(axisMax), max: axisMax, height: 120)
+                    ZStack(alignment: .bottom) {
+                        QGridLines(count: 2, height: 120)
+                        QBars(bars: p.months.enumerated().map { (i, m) -> QBar in
+                            if m.isFuture { return QBar(height: 2, opacity: 0.25) }
+                            let v = m.distanceKm * conv
+                            return QBar(height: v > 0 ? max(v / axisMax * 120, 2) : 2,
+                                        opacity: i == best && m.distanceKm > 0 ? 1 : 0.5)
+                        }, height: 120, gap: 4)
+                    }
+                }
                 HStack(spacing: q(4)) {
-                    ForEach(Array(p.months.enumerated()), id: \.offset) { _, m in
-                        Text(String(ctx.format(m.start, "MMMMM"))).font(QF.mono(6)).opacity(0.6).frame(maxWidth: .infinity)
+                    Color.clear.frame(width: q(QAxis.labelWidth), height: 0)
+                    HStack(spacing: q(4)) {
+                        ForEach(Array(p.months.enumerated()), id: \.offset) { _, m in
+                            // 10·11·12는 막대보다 넓어서 줄바꿈 없이 막대 사이 간격까지 쓰게 한다
+                            Text(verbatim: "\(ctx.calendar.component(.month, from: m.start))")
+                                .font(QF.mono(6)).opacity(0.6).lineLimit(1).fixedSize()
+                                .frame(maxWidth: .infinity)
+                        }
                     }
                 }
             }
@@ -1267,8 +1355,9 @@ private struct QuietYearCard: View {
                 ForEach(Array(p.months.enumerated()), id: \.offset) { _, m in
                     let days = p.days.filter { cal.isDate($0.start, equalTo: m.start, toGranularity: .month) }
                     HStack(spacing: q(4)) {
-                        Text(String(ctx.format(m.start, "MMMMM"))).font(QF.mono(5.5)).opacity(0.6)
-                            .frame(width: q(6), alignment: .leading)
+                        Text(verbatim: "\(cal.component(.month, from: m.start))").font(QF.mono(5.5)).opacity(0.6)
+                            .lineLimit(1).fixedSize()
+                            .frame(width: q(8), alignment: .trailing)
                         HStack(spacing: q(0.9)) {
                             ForEach(0..<31, id: \.self) { i in
                                 Circle()

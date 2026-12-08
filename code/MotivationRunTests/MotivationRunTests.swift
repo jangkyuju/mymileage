@@ -505,7 +505,7 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertEqual(ShareLayoutCatalog.layouts(for: .month).count, 16)
         XCTAssertEqual(ShareLayoutCatalog.layouts(for: .quarter).count, 13)
         XCTAssertEqual(ShareLayoutCatalog.layouts(for: .year).count, 15)
-        XCTAssertNotEqual(L(.shareLayoutsCountFmt, .korean), "shareLayoutsCountFmt")
+        XCTAssertNotEqual(L(.shareChoosePhoto, .korean), "shareChoosePhoto")
     }
 
     // MARK: - 월별 목표 기록

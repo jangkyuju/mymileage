@@ -6,15 +6,17 @@
 //
 //  - 위: Run / Week / Month / Quarter / Year 탭
 //  - ‹ › 로 지난 기간(개별 Run은 이전·다음 러닝)으로 이동
-//  - 가운데: 체크무늬(투명) 위 미리보기, 좌우로 넘겨 레이아웃 선택 + 점 표시
-//  - 아래: 글자색 White / Black + Save image, 저장 후 토스트
+//  - 레이아웃 2열 그리드. 레이아웃을 누르면 사진첩에서 배경 사진을 고르고,
+//    ShareComposerView에서 사진을 조정한 뒤 ✓ → 레이아웃을 올려 공유·저장.
+//  - 잠긴(Pro) 레이아웃은 미리보기 시트에서 잠금 해제.
 //
-//  저장은 onSave (기본 SharePhotoSaver — 투명 PNG 그대로 사진 앱에).
+//  저장은 onSave (기본 SharePhotoSaver — 1080×1920 JPEG를 사진 앱에).
 //  탭바 연결은 6단계, 번역·Pro 잠금은 7단계.
 //
 
 import SwiftUI
 import UIKit
+import PhotosUI
 
 /// 러닝 상세 → 공유 화면 요청. 같은 러닝을 다시 눌러도 id가 바뀌어 다시 열린다.
 struct ShareRunRequest: Equatable {
@@ -84,8 +86,8 @@ struct ShareView: View {
     var onUnlockPro: () async -> PurchaseOutcome = { await StoreManager.shared.purchasePro() }
     /// 러닝 상세의 공유 버튼으로 들어온 요청 — 바뀔 때마다 Run 탭에서 그 러닝을 연다.
     var runRequest: ShareRunRequest? = nil
-    /// 렌더링된 1080×1920 투명 PNG를 저장한다. 기본: 사진 앱 (SharePhotoSaver)
-    var onSave: (Data) async -> ShareSaveResult = { await SharePhotoSaver.save(png: $0) }
+    /// 사진 위에 레이아웃을 올린 1080×1920 JPEG를 저장한다. 기본: 사진 앱 (SharePhotoSaver)
+    var onSave: (Data) async -> ShareSaveResult = { await SharePhotoSaver.save(jpeg: $0) }
 
     @State private var kind: SharePeriodKind = .month
     @State private var offsets: [SharePeriodKind: Int] = [:]
@@ -99,6 +101,13 @@ struct ShareView: View {
     @State private var toast: ShareToastMessage? = nil
     /// 목록에서 못 찾은 러닝(다른 화면에서 받은 기록)은 그대로 보여준다
     @State private var requestedRun: RunSession? = nil
+    /// 사진을 고르는 중인 레이아웃 → 사진을 고르면 편집 화면(composer)으로
+    @State private var composeLayout: ShareLayoutID? = nil
+    @State private var showPhotoPicker = false
+    @State private var pickerItem: PhotosPickerItem? = nil
+    @State private var composer: ShareComposeItem? = nil
+    /// 미리보기 시트가 닫힌 뒤 사진 고르기를 시작할 레이아웃 (잠금 해제 직후)
+    @State private var pendingCompose: ShareLayoutID? = nil
 
     // MARK: Theme
 
@@ -185,14 +194,17 @@ struct ShareView: View {
                 tokens.appBg.ignoresSafeArea()
 
                 GeometryReader { geometry in
+                    ScrollViewReader { scrollProxy in
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 0) {
-                            QuietPageHeader(title: t(.quietShareTitle), titleSize: 27)
+                            QuietPageHeader(title: t(.quietShareTitle), titleSize: 27, guide: .share)
                                 .padding(.horizontal, 20)
                                 .padding(.bottom, 10.4)
                             kindTabs
+                                .guideAnchor(.shareKinds)
                                 .padding(.horizontal, 20)
                             periodNavigator
+                                .guideAnchor(.sharePeriod)
                                 .padding(.horizontal, 20)
                                 .padding(.top, 6)
 
@@ -203,10 +215,6 @@ struct ShareView: View {
                                     .padding(.bottom, 14)
                                 layoutGrid(data, width: geometry.size.width - 40)
                                     .padding(.horizontal, 20)
-                                Text(t(.quietShareCaption))
-                                    .font(AppFont.face(.regular, size: 11))
-                                    .foregroundColor(tokens.subText)
-                                    .padding(.top, 22)
                             } else {
                                 emptyState
                                 Spacer(minLength: 12)
@@ -214,6 +222,8 @@ struct ShareView: View {
                         }
                         .padding(.top, 4)
                         .padding(.bottom, tabBarHeight + 8)
+                    }
+                    .guideScroll(scrollProxy, screen: .share)
                     }
                 }
 
@@ -223,6 +233,7 @@ struct ShareView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .guideHost(screen: .share, language: appLanguage)
             .navigationTitle(t(.shareTitle))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
@@ -230,12 +241,52 @@ struct ShareView: View {
         .preferredColorScheme(themeBackground.colorScheme)
         .onChange(of: runRequest?.id) { applyRunRequest() }
         .onChange(of: kind) { selected = nil }
-        .sheet(item: $selected) { layout in
+        .sheet(item: $selected, onDismiss: {
+            if let layout = pendingCompose {
+                pendingCompose = nil
+                startCompose(layout)
+            }
+        }) { layout in
             previewSheet(layout)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(tokens.appBg)
                 .preferredColorScheme(themeBackground.colorScheme)
+        }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $pickerItem, matching: .images)
+        .onChange(of: pickerItem) { loadPickedPhoto() }
+        .fullScreenCover(item: $composer) { item in
+            if let data = layoutData {
+                ShareComposerView(item: item,
+                                  title: ShareLayoutCatalog.name(item.layout, in: kind),
+                                  data: data,
+                                  context: context,
+                                  language: appLanguage,
+                                  ink: $ink,
+                                  onSave: onSave)
+            }
+        }
+    }
+
+    // MARK: Compose (layout → photo → adjust → overlay)
+
+    private func startCompose(_ layout: ShareLayoutID) {
+        toast = nil
+        composeLayout = layout
+        pickerItem = nil
+        showPhotoPicker = true
+    }
+
+    private func loadPickedPhoto() {
+        guard let item = pickerItem, let layout = composeLayout else { return }
+        Task { @MainActor in
+            defer { pickerItem = nil }
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let image = SharePhotoLoader.image(from: data) {
+                composer = ShareComposeItem(layout: layout, image: image)
+            } else {
+                showToast(t(.sharePhotoLoadFailed), icon: "exclamationmark.triangle")
+            }
         }
     }
 
@@ -408,11 +459,9 @@ struct ShareView: View {
 
     private var gridHeader: some View {
         HStack {
-            Text(String(format: t(.shareLayoutsCountFmt), layoutList.count, ShareLayoutCatalog.freeCount))
-                .font(AppFont.face(.regular, size: 12))
-                .foregroundColor(tokens.subText)
             Spacer(minLength: 8)
             inkPicker
+                .guideAnchor(.shareInk)
         }
     }
 
@@ -424,10 +473,11 @@ struct ShareView: View {
             ForEach(layoutList) { layout in
                 Button {
                     toast = nil
-                    selected = layout
+                    if isLocked(layout) { selected = layout } else { startCompose(layout) }
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         layoutCard(layout, data: data, width: tileWidth, corner: 16, cell: 6)
+                            .guideAnchor(.shareGrid, if: layout == layoutList.first)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(ShareLayoutCatalog.name(layout, in: kind))
                                 .font(AppFont.face(.medium, size: 13))
@@ -520,15 +570,22 @@ struct ShareView: View {
                         inkPicker
                         Spacer(minLength: 0)
                         Button {
-                            if locked { unlock() } else { save(data, layout: layout) }
+                            if locked {
+                                unlock()
+                            } else {
+                                pendingCompose = layout
+                                selected = nil
+                            }
                         } label: {
                             HStack(spacing: 8) {
                                 if isSaving {
                                     ProgressView().tint(tokens.appBg).frame(width: 16, height: 16)
+                                } else if locked {
+                                    LucideIcon("lock-keyhole", size: 16)
                                 } else {
-                                    LucideIcon(locked ? "lock-keyhole" : "arrow-down-to-line", size: 16)
+                                    Image(systemName: "photo.on.rectangle").font(.system(size: 15, weight: .semibold))
                                 }
-                                Text(locked ? t(.shareUnlockPro) : t(.shareSaveImage))
+                                Text(locked ? t(.shareUnlockPro) : t(.shareChoosePhoto))
                                     .font(AppFont.face(.medium, size: 14))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
@@ -541,9 +598,11 @@ struct ShareView: View {
                         .buttonStyle(.plain)
                         .disabled(isSaving)
                     }
-                    Text(locked ? t(.quietShareProCaption) : t(.quietShareCaption))
-                        .font(AppFont.face(.regular, size: 11))
-                        .foregroundColor(tokens.subText)
+                    if locked {
+                        Text(t(.quietShareProCaption))
+                            .font(AppFont.face(.regular, size: 11))
+                            .foregroundColor(tokens.subText)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -582,30 +641,6 @@ struct ShareView: View {
     }
 
     // MARK: Save + toast
-
-    private func save(_ data: ShareLayoutData, layout: ShareLayoutID) {
-        guard !isSaving else { return }
-        let currentInk = ink
-        let ctx = context
-        isSaving = true
-        toast = nil
-        Task { @MainActor in
-            let result: ShareSaveResult
-            if let png = ShareExporter.pngData(ShareLayoutView(layout: layout, data: data, context: ctx), ink: currentInk) {
-                result = await onSave(png)
-            } else {
-                result = .failed
-            }
-            isSaving = false
-            switch result {
-            case .saved:
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                showToast(t(.shareSaved), icon: "checkmark")
-            case .denied: showToast(t(.shareDenied), icon: "exclamationmark.triangle")
-            case .failed: showToast(t(.shareFailed), icon: "exclamationmark.triangle")
-            }
-        }
-    }
 
     /// Pro 구매 — 결과를 설정 화면과 같은 문구로 알린다 (취소는 조용히)
     private func unlock() {

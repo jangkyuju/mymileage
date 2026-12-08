@@ -260,7 +260,17 @@ class SharedDataManager {
 
     func getWidgetDesign() -> WidgetDesign {
         guard let raw = userDefaults?.string(forKey: "widgetDesign"),
-              let design = WidgetDesign(rawValue: raw) else { return .complete }
+              let design = WidgetDesign(storedValue: raw) else { return .complete }
+        return design
+    }
+
+    func saveSmallWidgetDesign(_ design: SmallWidgetDesign) {
+        userDefaults?.set(design.rawValue, forKey: "smallWidgetDesign")
+    }
+
+    func getSmallWidgetDesign() -> SmallWidgetDesign {
+        guard let raw = userDefaults?.string(forKey: "smallWidgetDesign"),
+              let design = SmallWidgetDesign(rawValue: raw) else { return .total }
         return design
     }
 

@@ -257,15 +257,48 @@ enum ThemeBackground: String, Codable, CaseIterable {
 
 // MARK: - WidgetDesign
 
+/// 중간(medium) 위젯 디자인. rawValue는 저장값과 호환된다:
+/// minimal → Total, compact → Progress, complete → Plan (예전 balanced 저장값은 Progress로 읽음).
 enum WidgetDesign: String, Codable, CaseIterable {
-    case minimal, compact, balanced, complete
+    case minimal, compact, complete, calendar, dailyBars, goalPace
+
+    /// 예전 저장값 포함해서 읽기
+    init?(storedValue raw: String) {
+        if raw == "balanced" { self = .compact; return }
+        self.init(rawValue: raw)
+    }
+
+    var requiresPro: Bool { self == .calendar || self == .dailyBars || self == .goalPace }
+
+    /// Pro가 아니면 무료 디자인으로 대체
+    func effective(isPro: Bool) -> WidgetDesign { requiresPro && !isPro ? .complete : self }
 
     func localizedLabel(lang: AppLanguage) -> String {
         switch self {
-        case .minimal:  return L(.widgetDesignMinimal, lang)
-        case .compact:  return L(.widgetDesignCompact, lang)
-        case .balanced: return L(.widgetDesignBalanced, lang)
-        case .complete: return L(.widgetDesignComplete, lang)
+        case .minimal:   return L(.widgetDesignTotal, lang)
+        case .compact:   return L(.widgetDesignProgress, lang)
+        case .complete:  return L(.widgetDesignPlan, lang)
+        case .calendar:  return L(.widgetDesignCalendar, lang)
+        case .dailyBars: return L(.widgetDesignDailyBars, lang)
+        case .goalPace:  return L(.widgetDesignGoalPace, lang)
+        }
+    }
+}
+
+/// 작은(small) 위젯 디자인
+enum SmallWidgetDesign: String, Codable, CaseIterable {
+    case total, ring, calendar, week
+
+    var requiresPro: Bool { self == .calendar || self == .week }
+
+    func effective(isPro: Bool) -> SmallWidgetDesign { requiresPro && !isPro ? .total : self }
+
+    func localizedLabel(lang: AppLanguage) -> String {
+        switch self {
+        case .total:    return L(.widgetDesignTotal, lang)
+        case .ring:     return L(.widgetDesignRing, lang)
+        case .calendar: return L(.widgetDesignCalendar, lang)
+        case .week:     return L(.widgetLast7Days, lang)
         }
     }
 }

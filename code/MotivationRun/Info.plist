@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>MotivationRun saves your share images (transparent PNG) to Photos so you can post them.</string>
+	<string>MyMileage saves your share images to Photos so you can post them.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>MyMileage reads your running workouts from Apple Health to calculate your monthly progress.</string>
 	<key>NSHealthUpdateUsageDescription</key>
