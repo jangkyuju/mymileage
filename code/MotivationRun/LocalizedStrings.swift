@@ -143,6 +143,9 @@ enum LK: String {
     case hkReconnected
     case syncCompleted
     case syncingRunsBanner
+    case syncDoneNewFmt
+    case syncDoneNoNew
+    case syncingShort
     case chartBar
     case chartCumulative
     case dayRunsTitleFmt
@@ -493,6 +496,9 @@ private enum Strings {
             .widgetRefreshed:       "Widget refreshed",
             .hkReconnected:         "Apple Health connected",
             .syncCompleted:         "Sync complete",
+            .syncDoneNewFmt:        "Sync complete · %d new runs",
+            .syncDoneNoNew:         "Sync complete · no new runs",
+            .syncingShort:          "Syncing…",
             .syncingRunsBanner:     "Syncing your runs from Apple Health…",
             .chartBar:              "Bar",
             .chartCumulative:       "Cumulative",
@@ -831,6 +837,9 @@ private enum Strings {
             .widgetRefreshed:       "위젯 새로고침 완료",
             .hkReconnected:         "재연동 완료",
             .syncCompleted:         "동기화 완료",
+            .syncDoneNewFmt:        "동기화 완료 · 새 러닝 %d개",
+            .syncDoneNoNew:         "동기화 완료 · 새 기록 없음",
+            .syncingShort:          "동기화 중…",
             .syncingRunsBanner:     "Apple 건강에서 러닝 기록을 동기화하는 중…",
             .chartBar:              "막대",
             .chartCumulative:       "누적",
@@ -1169,6 +1178,9 @@ private enum Strings {
             .widgetRefreshed:       "Widget aktualisiert",
             .hkReconnected:         "Apple Health verbunden",
             .syncCompleted:         "Sync abgeschlossen",
+            .syncDoneNewFmt:        "Sync abgeschlossen · %d neue Läufe",
+            .syncDoneNoNew:         "Sync abgeschlossen · keine neuen Läufe",
+            .syncingShort:          "Synchronisiert…",
             .syncingRunsBanner:     "Läufe werden aus Apple Health synchronisiert…",
             .chartBar:              "Balken",
             .chartCumulative:       "Kumuliert",
@@ -1507,6 +1519,9 @@ private enum Strings {
             .widgetRefreshed:       "Widget actualisé",
             .hkReconnected:         "Apple Health connecté",
             .syncCompleted:         "Sync terminée",
+            .syncDoneNewFmt:        "Sync terminée · %d nouvelles courses",
+            .syncDoneNoNew:         "Sync terminée · aucune nouvelle course",
+            .syncingShort:          "Synchronisation…",
             .syncingRunsBanner:     "Synchronisation de vos courses depuis Santé…",
             .chartBar:              "Barres",
             .chartCumulative:       "Cumulé",
@@ -1845,6 +1860,9 @@ private enum Strings {
             .widgetRefreshed:       "小组件已刷新",
             .hkReconnected:         "已重新连接",
             .syncCompleted:         "同步完成",
+            .syncDoneNewFmt:        "同步完成 · 新增 %d 次跑步",
+            .syncDoneNoNew:         "同步完成 · 没有新记录",
+            .syncingShort:          "正在同步…",
             .syncingRunsBanner:     "正在从健康 App 同步跑步记录…",
             .chartBar:              "柱状",
             .chartCumulative:       "累计",
@@ -2183,6 +2201,9 @@ private enum Strings {
             .widgetRefreshed:       "Widget actualizado",
             .hkReconnected:         "Apple Health conectado",
             .syncCompleted:         "Sync completada",
+            .syncDoneNewFmt:        "Sync completada · %d carreras nuevas",
+            .syncDoneNoNew:         "Sync completada · sin carreras nuevas",
+            .syncingShort:          "Sincronizando…",
             .syncingRunsBanner:     "Sincronizando tus carreras desde Salud…",
             .chartBar:              "Barras",
             .chartCumulative:       "Acumulado",

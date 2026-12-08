@@ -34,6 +34,8 @@
 		AABBCC00112233445566C013 /* IBMPlexMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EEAABB001122334455660003 /* IBMPlexMono-Regular.ttf */; };
 		AABBCC00112233445566C014 /* IBMPlexMono-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EEAABB001122334455660004 /* IBMPlexMono-Medium.ttf */; };
 		AABBCC00112233445566C004 /* ShareComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC00112233445566C003 /* ShareComposer.swift */; };
+		AABBCC00112233445566D104 /* GuideCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC00112233445566D103 /* GuideCopy.swift */; };
+		AABBCC00112233445566D102 /* ScreenGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC00112233445566D101 /* ScreenGuide.swift */; };
 		AABBCC0011223344556677AA /* ShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A9 /* ShareView.swift */; };
 		AABBCC0011223344556677AC /* SharePhotoSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677AB /* SharePhotoSaver.swift */; };
 		AABBCC0011223344556677A4 /* ShareOverlayKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC0011223344556677A3 /* ShareOverlayKit.swift */; };
@@ -135,6 +137,8 @@
 		AABBCC0011223344556677A7 /* ShareLayoutsPeriods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLayoutsPeriods.swift; sourceTree = "<group>"; };
 		AABBCC00112233445566C001 /* QuietShareLayouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietShareLayouts.swift; sourceTree = "<group>"; };
 		AABBCC00112233445566C005 /* QuietWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietWidgetViews.swift; sourceTree = "<group>"; };
+		AABBCC00112233445566D101 /* ScreenGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenGuide.swift; sourceTree = "<group>"; };
+		AABBCC00112233445566D103 /* GuideCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideCopy.swift; sourceTree = "<group>"; };
 		AABBCC00112233445566C003 /* ShareComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareComposer.swift; sourceTree = "<group>"; };
 		AABBCC0011223344556677A9 /* ShareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareView.swift; sourceTree = "<group>"; };
 		AABBCC0011223344556677AB /* SharePhotoSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePhotoSaver.swift; sourceTree = "<group>"; };
@@ -245,6 +249,8 @@
 				AABBCC0011223344556677A7 /* ShareLayoutsPeriods.swift */,
 				AABBCC00112233445566C001 /* QuietShareLayouts.swift */,
 				AABBCC00112233445566C003 /* ShareComposer.swift */,
+				AABBCC00112233445566D103 /* GuideCopy.swift */,
+				AABBCC00112233445566D101 /* ScreenGuide.swift */,
 				AABBCC00112233445566C005 /* QuietWidgetViews.swift */,
 				AABBCC0011223344556677A5 /* ShareLayouts.swift */,
 				AABBCC001122334455667704 /* HealthKitService.swift */,
@@ -534,6 +540,8 @@
 				AABBCC0011223344556677A8 /* ShareLayoutsPeriods.swift in Sources */,
 				AABBCC00112233445566C002 /* QuietShareLayouts.swift in Sources */,
 				AABBCC00112233445566C004 /* ShareComposer.swift in Sources */,
+				AABBCC00112233445566D104 /* GuideCopy.swift in Sources */,
+				AABBCC00112233445566D102 /* ScreenGuide.swift in Sources */,
 				AABBCC00112233445566C006 /* QuietWidgetViews.swift in Sources */,
 				AABBCC0011223344556677A6 /* ShareLayouts.swift in Sources */,
 				AABBCC001122334455667705 /* HealthKitService.swift in Sources */,

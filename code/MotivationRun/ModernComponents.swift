@@ -26,8 +26,18 @@ struct QuietPageHeader: View {
     var title: String? = nil
     var subtitle: String? = nil
     var titleSize: CGFloat = 29
+    /// 지정하면 ↗ 버튼이 이 화면의 안내를 연다
+    var guide: GuideScreen? = nil
     @EnvironmentObject private var themeStore: ThemeStore
+    @Environment(\.startGuide) private var startGuide
     private var tokens: ThemeTokens { themeStore.tokens }
+
+    private var guideIcon: some View {
+        LucideIcon("move-up-right", size: 16)
+            .foregroundStyle(tokens.accentColor)
+            .frame(width: 30, height: 30)
+            .background(tokens.accentSurface, in: Circle())
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 23) {
@@ -37,11 +47,18 @@ struct QuietPageHeader: View {
                     .tracking(-0.9)
                     .foregroundStyle(tokens.mainText)
                 Spacer()
-                LucideIcon("move-up-right", size: 16)
-                    .foregroundStyle(tokens.accentColor)
-                    .frame(width: 30, height: 30)
-                    .background(tokens.accentSurface, in: Circle())
-                    .accessibilityHidden(true)
+                if let guide, let startGuide {
+                    Button { startGuide(guide) } label: {
+                        guideIcon.frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -7)
+                    .padding(.trailing, -7)
+                    .accessibilityLabel(GuideCopy.ui(SharedDataManager.shared.getLanguage()).help)
+                    .guideAnchor(.help)
+                } else {
+                    guideIcon.accessibilityHidden(true)
+                }
             }
             if let title {
                 VStack(alignment: .leading, spacing: 5) {

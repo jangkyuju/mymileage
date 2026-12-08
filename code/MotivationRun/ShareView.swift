@@ -194,14 +194,17 @@ struct ShareView: View {
                 tokens.appBg.ignoresSafeArea()
 
                 GeometryReader { geometry in
+                    ScrollViewReader { scrollProxy in
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 0) {
-                            QuietPageHeader(title: t(.quietShareTitle), titleSize: 27)
+                            QuietPageHeader(title: t(.quietShareTitle), titleSize: 27, guide: .share)
                                 .padding(.horizontal, 20)
                                 .padding(.bottom, 10.4)
                             kindTabs
+                                .guideAnchor(.shareKinds)
                                 .padding(.horizontal, 20)
                             periodNavigator
+                                .guideAnchor(.sharePeriod)
                                 .padding(.horizontal, 20)
                                 .padding(.top, 6)
 
@@ -220,6 +223,8 @@ struct ShareView: View {
                         .padding(.top, 4)
                         .padding(.bottom, tabBarHeight + 8)
                     }
+                    .guideScroll(scrollProxy, screen: .share)
+                    }
                 }
 
                 if let toast {
@@ -228,6 +233,7 @@ struct ShareView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .guideHost(screen: .share, language: appLanguage)
             .navigationTitle(t(.shareTitle))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
@@ -455,6 +461,7 @@ struct ShareView: View {
         HStack {
             Spacer(minLength: 8)
             inkPicker
+                .guideAnchor(.shareInk)
         }
     }
 
@@ -470,6 +477,7 @@ struct ShareView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         layoutCard(layout, data: data, width: tileWidth, corner: 16, cell: 6)
+                            .guideAnchor(.shareGrid, if: layout == layoutList.first)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(ShareLayoutCatalog.name(layout, in: kind))
                                 .font(AppFont.face(.medium, size: 13))

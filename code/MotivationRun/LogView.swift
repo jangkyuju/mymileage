@@ -59,12 +59,15 @@ struct LogView: View {
         NavigationStack {
             ZStack {
                 cBg.ignoresSafeArea()
+                ScrollViewReader { scrollProxy in
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 0) {
-                        QuietPageHeader(title: t(.quietLogTitle), subtitle: t(.quietLogSubtitle))
+                        QuietPageHeader(title: t(.quietLogTitle), subtitle: t(.quietLogSubtitle), guide: .log)
                             .padding(.bottom, 14.7)
                         monthLine
+                            .guideAnchor(.logMonth)
                         monthOverview
+                            .guideAnchor(.logOverview)
                             .padding(.top, 13)
                         HStack {
                             Text(t(.quietRunningLog)).font(AppFont.face(.semiBold, size: 15)).tracking(-0.3).foregroundStyle(cText)
@@ -86,6 +89,7 @@ struct LogView: View {
                                 .background(cCard, in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
                         } else {
                             runList
+                                .guideAnchor(.logList)
                             Text(footer)
                                 .font(AppFont.caption())
                                 .foregroundStyle(cSub)
@@ -99,7 +103,10 @@ struct LogView: View {
                     .padding(.top, 4)
                 }
                 .background(cBg)
+                .guideScroll(scrollProxy, screen: .log)
+                }
             }
+            .guideHost(screen: .log, language: appLanguage)
             .navigationTitle("Log")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)

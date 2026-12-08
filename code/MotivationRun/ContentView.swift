@@ -56,6 +56,7 @@ private func streakFromSessions(_ sessions: [RunSession]) -> Int {
 struct ContentView: View {
     @StateObject private var storeManager = StoreManager.shared
     @StateObject private var themeStore = ThemeStore()
+    @StateObject private var guide = GuideStore()
 
     @State private var goalTarget: Double = 100.0
     @State private var goalType: GoalType = .distance
@@ -91,6 +92,8 @@ struct ContentView: View {
     @AppStorage("dashboardChartCumulative") private var chartCumulative: Bool = false
     @State private var selectedChartDay: DashboardDay?
     @State private var isInitialSyncing: Bool = false
+    /// 사용자가 시작한 동기화가 끝날 때마다 바뀐다 (Settings 토스트용)
+    @State private var syncResult: SyncResult? = nil
     @State private var monthlyStats: MonthlyStats?
 
     // MARK: - 테마 색상 (동적)
@@ -289,7 +292,9 @@ struct ContentView: View {
                     loadData()
                     WidgetCenter.shared.reloadAllTimelines()
                 },
-                onSyncHealthKit: syncWithHealthKit,
+                onSyncHealthKit: { syncWithHealthKit() },
+                onResyncAll: { syncWithHealthKit(showBanner: true) },
+                syncResult: syncResult,
                 onSetGoal: { showGoalSheet = true },
                 isSyncing: isSyncing,
                 lastSync: lastSync,
@@ -315,6 +320,8 @@ struct ContentView: View {
         }
         .environmentObject(themeStore)
         .environment(\.themeStore, themeStore)
+        .environmentObject(guide)
+        .environment(\.startGuide) { guide.start($0) }
         .onChange(of: themeAccent) { themeStore.update(accent: themeAccent, background: themeBackground) }
         .onChange(of: themeBackground) { themeStore.update(accent: themeAccent, background: themeBackground) }
         .fullScreenCover(isPresented: $showOnboarding) {
@@ -325,6 +332,8 @@ struct ContentView: View {
                 UserDefaults.standard.set(true, forKey: "onboardingCompleted")
                 showOnboarding = false
                 loadData()
+                selectedTab = 0
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { guide.startDashboardOnce() }
                 // 온보딩 완료 직후 알림 권한 요청 (daily reminder 기본 ON)
                 NotificationManager.shared.requestAuthorization { _ in
                     rescheduleNotifications()
@@ -336,6 +345,10 @@ struct ContentView: View {
                 appLanguage = SharedDataManager.shared.getLanguage()
                 showOnboarding = true
             } else {
+                // 업데이트한 기존 사용자에게도 대시보드 안내를 한 번 보여준다
+                if selectedTab == 0 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { guide.startDashboardOnce() }
+                }
                 // 기존 사용자 커버: 아직 권한을 안 물어봤고 알림이 켜져 있으면 1회 요청
                 if SharedDataManager.shared.getNotificationSettings().isEnabled {
                     NotificationManager.shared.requestAuthorizationIfNotDetermined { granted in
@@ -353,9 +366,10 @@ struct ContentView: View {
             ZStack {
                 cBg.ignoresSafeArea()
 
+                ScrollViewReader { scrollProxy in
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
-                        QuietPageHeader()
+                        QuietPageHeader(guide: .dashboard)
                             .padding(.bottom, 17)
                         if isInitialSyncing {
                             syncBanner
@@ -367,12 +381,15 @@ struct ContentView: View {
                             .padding(.bottom, 17)
 
                         mileageGoalBanner
+                            .guideAnchor(.dashGoal)
                             .padding(.bottom, 23)
 
                         dailyBarChart
+                            .guideAnchor(.dashChart)
                             .padding(.bottom, 22)
 
                         monthlySummaryCards
+                            .guideAnchor(.dashSummary)
                             .padding(.bottom, 20)
 
                         if let sync = lastSync {
@@ -395,7 +412,10 @@ struct ContentView: View {
                 .background(cBg)
                 // 아래로 당겨서 Apple Health 동기화 (iOS 기본 새로고침)
                 .refreshable { await refreshFromPull() }
+                .guideScroll(scrollProxy, screen: .dashboard)
+                }
             }
+            .guideHost(screen: .dashboard, language: appLanguage)
             .navigationTitle("Dashboard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
@@ -493,6 +513,7 @@ struct ContentView: View {
                 .opacity(canGoForward ? 1 : 0.35)
                 .accessibilityLabel(t(.shareNext))
             }
+            .guideAnchor(.dashMonth)
         }
         .foregroundStyle(cText)
         .buttonStyle(.plain)
@@ -971,11 +992,12 @@ struct ContentView: View {
 
     // MARK: - HealthKit 동기화
 
-    private func syncWithHealthKit() {
+    /// - Parameter showBanner: 새 연결·소스 변경처럼 기록이 크게 바뀔 수 있을 때 대시보드에 진행 배너를 띄운다
+    private func syncWithHealthKit(showBanner: Bool = false) {
         guard !isSyncing else { return }
         if HealthKitService.shared.hasRequestedAuthorization() {
             isSyncing = true
-            isInitialSyncing = (lastSync == nil)
+            isInitialSyncing = showBanner || lastSync == nil
             HealthKitService.shared.fetchMonthlyRunningStats { success in
                 isSyncing = false
                 isInitialSyncing = false
@@ -987,7 +1009,7 @@ struct ContentView: View {
                 if success {
                     // 권한을 막 받은 첫 동기화 — 대시보드에 안내 배너
                     isSyncing = true
-                    isInitialSyncing = (lastSync == nil)
+                    isInitialSyncing = true
                     HealthKitService.shared.fetchMonthlyRunningStats { fetchSuccess in
                         isSyncing = false
                         isInitialSyncing = false
@@ -1001,10 +1023,21 @@ struct ContentView: View {
     private func postSyncUpdate(showToast: Bool = false) {
         rescheduleNotifications()
         loadData()
-        fetchAllSessions()
         WidgetCenter.shared.reloadAllTimelines()
-        if showToast { showToastBanner(t(.syncCompleted)) }
         checkForGoalCelebration()
+        guard showToast else { fetchAllSessions(); return }
+        // 새로 들어온 러닝 수를 세어 완료 메시지에 넣는다
+        // id는 가져올 때마다 새로 만들어지므로 시작 시각 + 거리로 같은 러닝인지 본다
+        let key = { (r: RunSession) in "\(Int(r.date.timeIntervalSince1970))-\(Int((r.distanceKm * 100).rounded()))" }
+        let before = Set(allSessions.map(key))
+        HealthKitService.shared.fetchAllRunningSessions { sessions in
+            allSessions = sessions
+            let added = sessions.filter { !before.contains(key($0)) }.count
+            let message = added > 0 ? String(format: t(.syncDoneNewFmt), added) : t(.syncDoneNoNew)
+            showToastBanner(message)
+            syncResult = SyncResult(message: message)
+            rescheduleNotifications()
+        }
     }
 
     private func fetchAllSessions() {
@@ -1500,6 +1533,12 @@ struct GoalSettingView: View {
 
 // MARK: - 설정 탭
 
+/// 사용자가 시작한 동기화의 결과 (새 러닝 수가 들어간 완료 문구)
+struct SyncResult: Equatable {
+    let id = UUID()
+    let message: String
+}
+
 struct SettingsTabView: View {
     @ObservedObject var storeManager: StoreManager
 
@@ -1516,6 +1555,9 @@ struct SettingsTabView: View {
     var onSettingsChanged: () -> Void
     var onReset: () -> Void
     var onSyncHealthKit: () -> Void
+    /// 새 연결·소스 변경 후 전체 다시 가져오기 (대시보드 진행 배너 포함)
+    var onResyncAll: () -> Void
+    var syncResult: SyncResult?
     var onSetGoal: () -> Void
     var isSyncing: Bool
     var lastSync: Date? = nil
@@ -1722,9 +1764,10 @@ struct SettingsTabView: View {
         NavigationStack {
             ZStack {
                 background.appBg.ignoresSafeArea()
+                ScrollViewReader { scrollProxy in
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
-                        QuietPageHeader(title: t(.quietSettingsTitle), subtitle: t(.quietSettingsSubtitle))
+                        QuietPageHeader(title: t(.quietSettingsTitle), subtitle: t(.quietSettingsSubtitle), guide: .settings)
                             .padding(.bottom, 20)
 
                         // APPEARANCE + KEY COLOR
@@ -1787,6 +1830,7 @@ struct SettingsTabView: View {
                             }
                             .padding(.bottom, 17.8)
                         }
+                        .guideAnchor(.setAppearance)
 
                         // PREFERENCES
                         qSectionHead(t(.quietPreferences))
@@ -1795,7 +1839,9 @@ struct SettingsTabView: View {
                                 qRow("flag", t(.quietMonthlyGoal)) { rowValue(goalValueText) }
                             }
                             .buttonStyle(.plain)
+                            .guideAnchor(.setGoal)
                             rowDivider
+                            VStack(spacing: 0) {
                             Menu {
                                 Picker("", selection: $distanceUnit) {
                                     ForEach(DistanceUnit.allCases, id: \.self) { unit in
@@ -1829,12 +1875,15 @@ struct SettingsTabView: View {
                             }
                             .buttonStyle(.plain)
                             .onChange(of: language) { saveAll() }
+                            }
+                            .guideAnchor(.setUnitLanguage)
                             rowDivider
                             qRow("bell", t(.quietDailyReminder)) {
                                 QuietToggle(isOn: $notificationSettings.isEnabled, accent: accentColor,
                                             off: background.lineColor, knob: background.cardBg,
                                             label: t(.quietDailyReminder))
                             }
+                            .guideAnchor(.setReminder)
                             .onChange(of: notificationSettings.isEnabled) {
                                 if notificationSettings.isEnabled {
                                     NotificationManager.shared.requestAuthorization { granted in
@@ -1886,8 +1935,10 @@ struct SettingsTabView: View {
                                     showHKGuideAlert = true
                                 } else {
                                     isReconnecting = true
-                                    HealthKitService.shared.requestAuthorization { _ in
+                                    HealthKitService.shared.requestAuthorization { granted in
                                         isReconnecting = false
+                                        // 허용하자마자 기록을 가져온다
+                                        if granted { onResyncAll() }
                                     }
                                 }
                             }) {
@@ -1907,11 +1958,16 @@ struct SettingsTabView: View {
                             }
                             .buttonStyle(.plain)
                             .disabled(isReconnecting)
+                            .guideAnchor(.setHealth)
                             rowDivider
                             Button(action: onSyncHealthKit) {
                                 qRow("refresh-cw", t(.lastSyncLabel)) {
                                     if isSyncing {
-                                        ProgressView().controlSize(.small)
+                                        HStack(spacing: 6) {
+                                            ProgressView().controlSize(.small)
+                                            Text(t(.syncingShort)).font(AppFont.face(.regular, size: 12))
+                                                .foregroundColor(background.subText)
+                                        }
                                     } else {
                                         rowValue(lastSyncText, chevron: false)
                                     }
@@ -1920,12 +1976,15 @@ struct SettingsTabView: View {
                             .buttonStyle(.plain)
                             .disabled(isSyncing)
                             .accessibilityHint(t(.syncWithHealthKit))
+                            .guideAnchor(.setSync)
                             rowDivider
                             Button(action: { showSourceFilterSheet = true }) {
                                 qRow("list", L(.dataSourceButton, language)) { rowValue(sourceFilterSummary) }
                             }
                             .buttonStyle(.plain)
+                            .guideAnchor(.setSources)
                         }
+                        .guideAnchor(.setConnections)
 
                         // PRO
                         if !storeManager.isPro {
@@ -2002,6 +2061,7 @@ struct SettingsTabView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .guideAnchor(.setWidget)
                             rowDivider
                             if storeManager.isPro {
                                 NavigationLink {
@@ -2075,6 +2135,12 @@ struct SettingsTabView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
                 }
+                .guideScroll(scrollProxy, screen: .settings)
+                }
+            }
+            .guideHost(screen: .settings, language: language)
+            .onChange(of: syncResult) { _, result in
+                if let result { showSettingsToast(result.message) }
             }
             .onAppear {
                 widgetBgPreview = SharedDataManager.shared.loadWidgetBackgroundImage()
@@ -2135,7 +2201,7 @@ struct SettingsTabView: View {
                     workoutSourcePref = updatedPref
                     SharedDataManager.shared.saveWorkoutSourcePreference(updatedPref)
                     onSettingsChanged()
-                    onSyncHealthKit()
+                    onResyncAll()
                 }
             }
             .sheet(isPresented: $showLocalHelpSheet) {
@@ -2615,21 +2681,26 @@ struct CalendarView: View {
             ZStack {
                 cBg.ignoresSafeArea()
 
+                ScrollViewReader { scrollProxy in
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
-                        QuietPageHeader(title: t(.quietCalendarTitle), subtitle: t(.quietCalendarSubtitle))
+                        QuietPageHeader(title: t(.quietCalendarTitle), subtitle: t(.quietCalendarSubtitle), guide: .calendar)
                             .padding(.bottom, 14.1)
                         VStack(spacing: 0) {
                             monthPicker
                                 .padding(.horizontal, 3)
+                                .guideAnchor(.calMonth)
                                 .padding(.bottom, 10.3)
-                            weekdayHeader
-                                .padding(.top, 4)
-                                .padding(.bottom, 12.3)
-                            calendarGrid
-                            calendarLegend
-                                .padding(.horizontal, 3)
-                                .padding(.top, 14.7)
+                            VStack(spacing: 0) {
+                                weekdayHeader
+                                    .padding(.top, 4)
+                                    .padding(.bottom, 12.3)
+                                calendarGrid
+                                calendarLegend
+                                    .padding(.horizontal, 3)
+                                    .padding(.top, 14.7)
+                            }
+                            .guideAnchor(.calGrid)
                         }
                         .padding(.top, 16)
                         .padding(.horizontal, 12)
@@ -2637,9 +2708,11 @@ struct CalendarView: View {
                         .background(cCard, in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
 
                         monthSummary
+                            .guideAnchor(.calSummary)
                             .padding(.top, 18)
 
                         selectedDateSessions
+                            .guideAnchor(.calDay)
                             .padding(.top, 23.3)
 
                         Color.clear.frame(height: tabBarHeight + 8)
@@ -2648,7 +2721,10 @@ struct CalendarView: View {
                     .padding(.top, 4)
                 }
                 .background(cBg)
+                .guideScroll(scrollProxy, screen: .calendar)
+                }
             }
+            .guideHost(screen: .calendar, language: appLanguage)
             .navigationTitle("Calendar")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
