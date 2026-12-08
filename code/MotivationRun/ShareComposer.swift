@@ -3,7 +3,7 @@
 //  MotivationRun
 //
 //  공유 흐름: 레이아웃 선택 → 사진첩에서 배경 사진 고르기 → 사진 위치·확대 조정 → ✓ →
-//  레이아웃 크기·위치 조정(사진 고정) → 사진 위에 레이아웃을 올린 9:16 이미지(1080×1920)를 공유하거나 사진 앱에 저장.
+//  레이아웃 크기·위치·회전 조정(사진 고정, 가운데·수평 맞춤선과 햅틱) → 사진 위에 레이아웃을 올린 9:16 이미지(1080×1920)를 공유하거나 사진 앱에 저장.
 //
 //  사진은 PhotosPicker(시스템 선택기)로 고르므로 사진 보관함 읽기 권한이 필요 없다.
 //  저장은 "추가만" 권한 (NSPhotoLibraryAddUsageDescription).
@@ -38,41 +38,99 @@ struct SharePhotoTransform: Equatable {
     }
 }
 
-/// 사진 위에 올린 레이아웃의 크기·위치. offset은 캔버스 폭 대비 비율.
+/// 사진 위에 올린 레이아웃의 크기·위치·회전.
+/// offset = 레이아웃 내용 중심이 캔버스 중심에서 떨어진 거리 (캔버스 폭 대비 비율).
 struct ShareLayoutTransform: Equatable {
     var scale: CGFloat = 1
     var offset: CGSize = .zero
+    /// 라디안
+    var rotation: CGFloat = 0
 
     static let minScale: CGFloat = 0.4
-    static let maxScale: CGFloat = 1.6
+    static let maxScale: CGFloat = 2.5
+
+    /// 레이아웃이 원래 자리에 있을 때의 값 (내용이 캔버스 중심에 있지 않은 레이아웃도 있다).
+    static func initial(content: CGRect) -> ShareLayoutTransform {
+        let c = ShareCanvas.size
+        return ShareLayoutTransform(offset: CGSize(width: (content.midX - c.width / 2) / c.width,
+                                                   height: (content.midY - c.height / 2) / c.width))
+    }
 
     /// 크기를 제한하고, 레이아웃 중심이 캔버스 밖으로 나가지 않게 한다.
     func clamped(frameAspect: CGFloat = ShareCanvas.size.height / ShareCanvas.size.width) -> ShareLayoutTransform {
         let s = min(max(scale, Self.minScale), Self.maxScale)
         return ShareLayoutTransform(scale: s,
                                     offset: CGSize(width: min(max(offset.width, -0.5), 0.5),
-                                                   height: min(max(offset.height, -frameAspect / 2), frameAspect / 2)))
+                                                   height: min(max(offset.height, -frameAspect / 2), frameAspect / 2)),
+                                    rotation: rotation)
     }
 }
 
-/// 공유 캔버스(360×640) 크기의 레이아웃을 width 폭의 프레임에 맞춰 크기·위치를 적용해 그린다.
+enum ShareLayoutBounds {
+    /// 레이아웃에서 실제로 그려진 부분(투명하지 않은 픽셀)의 영역, 캔버스(360×640) 좌표.
+    @MainActor
+    static func content(layout: ShareLayoutID, data: ShareLayoutData, context: ShareLayoutContext, ink: ShareInk) -> CGRect {
+        let full = CGRect(origin: .zero, size: ShareCanvas.size)
+        let view = ShareLayoutView(layout: layout, data: data, context: context)
+            .environment(\.shareInk, ink)
+            .environment(\.dynamicTypeSize, .large)
+            .frame(width: full.width, height: full.height)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        renderer.isOpaque = false
+        guard let cg = renderer.cgImage else { return full }
+        let w = cg.width, h = cg.height
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return full }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h {
+            let row = y * w * 4
+            for x in 0..<w where pixels[row + x * 4 + 3] > 10 {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return full }
+        // CGContext 버퍼는 위쪽 행부터 채워진다 (draw가 뒤집어 그려 줌).
+        let sx = full.width / CGFloat(w), sy = full.height / CGFloat(h)
+        let pad: CGFloat = 6
+        return CGRect(x: CGFloat(minX) * sx - pad, y: CGFloat(minY) * sy - pad,
+                      width: CGFloat(maxX - minX + 1) * sx + pad * 2,
+                      height: CGFloat(maxY - minY + 1) * sy + pad * 2).intersection(full)
+    }
+}
+
+/// 레이아웃의 내용 부분만 떼어, width 폭의 캔버스 위에 크기·회전·위치를 적용해 그린다.
 struct ShareLayoutOverlay: View {
     let layout: ShareLayoutID
     let data: ShareLayoutData
     let context: ShareLayoutContext
     let ink: ShareInk
     let transform: ShareLayoutTransform
+    /// 캔버스(360×640) 좌표의 내용 영역
+    let content: CGRect
     let width: CGFloat
 
     var body: some View {
-        let k = width / ShareCanvas.size.width
+        let c = ShareCanvas.size
+        let k = width / c.width
+        let height = width * c.height / c.width
         ShareLayoutView(layout: layout, data: data, context: context)
             .environment(\.shareInk, ink)
             .environment(\.dynamicTypeSize, .large)
-            .frame(width: ShareCanvas.size.width, height: ShareCanvas.size.height)
+            .frame(width: c.width, height: c.height)
+            .offset(x: c.width / 2 - content.midX, y: c.height / 2 - content.midY)
+            .frame(width: content.width, height: content.height)
             .scaleEffect(k * transform.scale)
-            .offset(x: transform.offset.width * width, y: transform.offset.height * width)
-            .frame(width: width, height: width * ShareCanvas.size.height / ShareCanvas.size.width)
+            .rotationEffect(.radians(transform.rotation))
+            .position(x: width / 2 + transform.offset.width * width,
+                      y: height / 2 + transform.offset.height * width)
+            .frame(width: width, height: height)
     }
 }
 
@@ -104,13 +162,14 @@ struct ShareComposite: View {
     let context: ShareLayoutContext
     let ink: ShareInk
     var layoutTransform = ShareLayoutTransform()
+    var layoutContent = CGRect(origin: .zero, size: ShareCanvas.size)
 
     var body: some View {
         ZStack {
             Color.black
             SharePhotoBackground(image: image, transform: transform, frame: ShareCanvas.size)
             ShareLayoutOverlay(layout: layout, data: data, context: context, ink: ink,
-                               transform: layoutTransform, width: ShareCanvas.size.width)
+                               transform: layoutTransform, content: layoutContent, width: ShareCanvas.size.width)
         }
         .frame(width: ShareCanvas.size.width, height: ShareCanvas.size.height)
         .clipped()
@@ -145,6 +204,17 @@ enum SharePhotoLoader {
 
 // MARK: - Composer screen
 
+/// 레이아웃을 움직이는 동안 켜지는 맞춤선
+struct ShareSnapGuides: Equatable {
+    var active = false
+    /// 가운데 세로선 (좌우 가운데)
+    var vertical = false
+    /// 가운데 가로선 (위아래 가운데)
+    var horizontal = false
+    /// 수평 (회전 0°·90° 단위)
+    var level = false
+}
+
 struct ShareComposeItem: Identifiable {
     let id = UUID()
     let layout: ShareLayoutID
@@ -166,6 +236,10 @@ struct ShareComposerView: View {
     @State private var gestureStart = SharePhotoTransform()
     @State private var layoutTransform = ShareLayoutTransform()
     @State private var layoutStart = ShareLayoutTransform()
+    @State private var layoutContent = CGRect(origin: .zero, size: ShareCanvas.size)
+    @State private var layoutTouched = false
+    /// 레이아웃을 움직이는 동안 보여 줄 맞춤선
+    @State private var guides = ShareSnapGuides()
     @State private var placed = false
     @State private var rendered: UIImage?
     @State private var pickerItem: PhotosPickerItem?
@@ -272,7 +346,10 @@ struct ShareComposerView: View {
             SharePhotoBackground(image: image, transform: transform, frame: size)
             if placed {
                 ShareLayoutOverlay(layout: layout, data: data, context: context, ink: ink,
-                                   transform: layoutTransform, width: width)
+                                   transform: layoutTransform, content: layoutContent, width: width)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                guideLines(size: size)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
@@ -283,7 +360,7 @@ struct ShareComposerView: View {
         .gesture(adjustGesture(frameWidth: width))
         .onTapGesture(count: 2) {
             if placed {
-                withAnimation(.easeOut(duration: 0.2)) { layoutTransform = ShareLayoutTransform() }
+                withAnimation(.easeOut(duration: 0.2)) { layoutTransform = .initial(content: layoutContent) }
                 layoutStart = layoutTransform
                 renderForSharing()
             } else {
@@ -303,7 +380,7 @@ struct ShareComposerView: View {
                 if placed {
                     var next = layoutTransform
                     next.offset = CGSize(width: layoutStart.offset.width + dx, height: layoutStart.offset.height + dy)
-                    layoutTransform = next.clamped()
+                    updateLayout(next, frameWidth: frameWidth)
                 } else {
                     var next = transform
                     next.offset = CGSize(width: gestureStart.offset.width + dx, height: gestureStart.offset.height + dy)
@@ -316,7 +393,7 @@ struct ShareComposerView: View {
                 if placed {
                     var next = layoutTransform
                     next.scale = layoutStart.scale * value.magnification
-                    layoutTransform = next.clamped()
+                    updateLayout(next, frameWidth: frameWidth)
                 } else {
                     var next = transform
                     next.scale = gestureStart.scale * value.magnification
@@ -324,16 +401,73 @@ struct ShareComposerView: View {
                 }
             }
             .onEnded { _ in gestureEnded() }
-        return SimultaneousGesture(drag, pinch)
+        let rotate = RotateGesture(minimumAngleDelta: .degrees(1))
+            .onChanged { value in
+                guard placed else { return }
+                var next = layoutTransform
+                next.rotation = layoutStart.rotation + value.rotation.radians
+                updateLayout(next, frameWidth: frameWidth)
+            }
+            .onEnded { _ in gestureEnded() }
+        return SimultaneousGesture(drag, SimultaneousGesture(pinch, rotate))
+    }
+
+    /// 가운데 맞춤(파란 점선)·수평 맞춤(노란 점선)에 붙이고, 새로 맞춰질 때 햅틱을 준다.
+    private func updateLayout(_ raw: ShareLayoutTransform, frameWidth: CGFloat) {
+        var next = raw.clamped()
+        let snapDistance = 6 / frameWidth
+        let snapAngle = 3 * CGFloat.pi / 180
+        var found = ShareSnapGuides(active: true)
+        if abs(next.offset.width) < snapDistance { next.offset.width = 0; found.vertical = true }
+        if abs(next.offset.height) < snapDistance { next.offset.height = 0; found.horizontal = true }
+        let quarter = CGFloat.pi / 2
+        let level = (next.rotation / quarter).rounded() * quarter
+        if abs(next.rotation - level) < snapAngle { next.rotation = level; found.level = true }
+
+        if (found.vertical && !guides.vertical) || (found.horizontal && !guides.horizontal) || (found.level && !guides.level) {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+        guides = found
+        layoutTouched = true
+        layoutTransform = next
     }
 
     private func gestureEnded() {
         if placed {
+            withAnimation(.easeOut(duration: 0.15)) { guides = ShareSnapGuides() }
             guard layoutStart != layoutTransform else { return }
             layoutStart = layoutTransform
             renderForSharing()
         } else {
             gestureStart = transform
+        }
+    }
+
+    @ViewBuilder private func guideLines(size: CGSize) -> some View {
+        if guides.active {
+            let dash = StrokeStyle(lineWidth: 1.5, dash: [6, 5])
+            let centerY = size.height / 2 + layoutTransform.offset.height * size.width
+            ZStack {
+                if guides.vertical {
+                    Path { p in
+                        p.move(to: CGPoint(x: size.width / 2, y: 0))
+                        p.addLine(to: CGPoint(x: size.width / 2, y: size.height))
+                    }.stroke(Color(red: 0.2, green: 0.55, blue: 1), style: dash)
+                }
+                if guides.horizontal {
+                    Path { p in
+                        p.move(to: CGPoint(x: 0, y: size.height / 2))
+                        p.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                    }.stroke(Color(red: 0.2, green: 0.55, blue: 1), style: dash)
+                }
+                if guides.level {
+                    Path { p in
+                        p.move(to: CGPoint(x: 0, y: centerY))
+                        p.addLine(to: CGPoint(x: size.width, y: centerY))
+                    }.stroke(Color(red: 1, green: 0.8, blue: 0.1), style: dash)
+                }
+            }
+            .frame(width: size.width, height: size.height)
         }
     }
 
@@ -388,7 +522,7 @@ struct ShareComposerView: View {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(.easeInOut(duration: 0.2)) { placed = true }
                     gestureStart = transform
-                    layoutStart = layoutTransform
+                    prepareLayout()
                     renderForSharing()
                 } label: {
                     Image(systemName: "checkmark")
@@ -425,7 +559,16 @@ struct ShareComposerView: View {
 
     private var composite: ShareComposite {
         ShareComposite(image: image, transform: transform, layout: layout, data: data, context: context, ink: ink,
-                       layoutTransform: layoutTransform)
+                       layoutTransform: layoutTransform, layoutContent: layoutContent)
+    }
+
+    /// 처음 ✓를 누를 때 레이아웃의 내용 영역을 재고, 원래 자리에 놓는다.
+    private func prepareLayout() {
+        if !layoutTouched {
+            layoutContent = ShareLayoutBounds.content(layout: layout, data: data, context: context, ink: ink)
+            layoutTransform = .initial(content: layoutContent)
+        }
+        layoutStart = layoutTransform
     }
 
     private func renderForSharing() {
