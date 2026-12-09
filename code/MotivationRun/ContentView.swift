@@ -253,13 +253,13 @@ struct ContentView: View {
         // Tab views stay alive between switches, so scroll state is kept.
         TabView(selection: $selectedTab) {
             dashboardTab()
-                .tabItem { Label(t(.tabDashboard), systemImage: "chart.bar") }
+                .tabItem { Label("Dashboard", systemImage: "chart.bar") }
                 .tag(0)
 
             LogView(themeAccent: themeAccent, themeBackground: themeBackground,
                     distanceUnit: distanceUnit, appLanguage: appLanguage,
                     tabBarHeight: 0)
-                .tabItem { Label(t(.tabLog), systemImage: "list.bullet.rectangle") }
+                .tabItem { Label("Log", systemImage: "list.bullet.rectangle") }
                 .tag(1)
 
             CalendarView(themeAccent: themeAccent, themeBackground: themeBackground,
@@ -267,7 +267,7 @@ struct ContentView: View {
                          allSessions: allSessions,
                          goalType: goalType, goalTarget: goalTarget, goalHistory: goalHistory,
                          tabBarHeight: 0)
-                .tabItem { Label(t(.tabCalendar), systemImage: "calendar") }
+                .tabItem { Label("Calendar", systemImage: "calendar") }
                 .tag(2)
 
             ShareView(sessions: allSessions,
@@ -282,7 +282,7 @@ struct ContentView: View {
                       isPro: storeManager.isPro,
                       runRequest: shareRequest)
                 .equatable()
-                .tabItem { Label(t(.shareTitle), systemImage: "square.and.arrow.up") }
+                .tabItem { Label("Share", systemImage: "square.and.arrow.up") }
                 .tag(3)
 
             SettingsTabView(
@@ -313,7 +313,7 @@ struct ContentView: View {
                 lastSync: lastSync,
                 tabBarHeight: 0
             )
-            .tabItem { Label(t(.tabSettings), systemImage: "gearshape") }
+            .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag(4)
         }
         .tint(cAccent)
@@ -1459,10 +1459,13 @@ struct GoalSettingView: View {
 
     let distanceUnit: DistanceUnit
     let language: AppLanguage
+    /// 지난 달 목표를 고칠 때의 제목 ("November 2026"). 있으면 러닝 빈도는 숨긴다.
+    let pastMonthTitle: String?
 
     init(goalType: GoalType, goalInput: String, frequency: RunFrequency,
-         distanceUnit: DistanceUnit, language: AppLanguage,
+         distanceUnit: DistanceUnit, language: AppLanguage, pastMonthTitle: String? = nil,
          onSave: @escaping (GoalType, Double, RunFrequency) -> Void) {
+        self.pastMonthTitle     = pastMonthTitle
         self._selectedGoalType  = State(initialValue: goalType)
         self._goalInput         = State(initialValue: goalInput)
         self._selectedFrequency = State(initialValue: frequency)
@@ -1513,16 +1516,20 @@ struct GoalSettingView: View {
                             .foregroundColor(.red)
                     }
 
-                    Picker(selection: $selectedFrequency) {
-                        ForEach(RunFrequency.allCases, id: \.self) { freq in
-                            Text(freq.localizedLabel(lang: language)).tag(freq)
+                    if pastMonthTitle == nil {
+                        Picker(selection: $selectedFrequency) {
+                            ForEach(RunFrequency.allCases, id: \.self) { freq in
+                                Text(freq.localizedLabel(lang: language)).tag(freq)
+                            }
+                        } label: {
+                            Text(t(.runFreqSection))
                         }
-                    } label: {
-                        Text(t(.runFreqSection))
                     }
+                } footer: {
+                    if pastMonthTitle != nil { Text(t(.pastGoalNote)) }
                 }
             }
-            .navigationTitle(t(.goalNavTitle))
+            .navigationTitle(pastMonthTitle ?? t(.goalNavTitle))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -1853,6 +1860,14 @@ struct SettingsTabView: View {
                             }
                             .buttonStyle(.plain)
                             .guideAnchor(.setGoal)
+                            rowDivider
+                            NavigationLink {
+                                PastGoalsView(distanceUnit: distanceUnit, language: language,
+                                              accentColor: accentColor, onChanged: onSettingsChanged)
+                            } label: {
+                                qRow("clock.arrow.circlepath", t(.pastGoalsTitle)) { rowValue("") }
+                            }
+                            .buttonStyle(.plain)
                             rowDivider
                             VStack(spacing: 0) {
                             Menu {
@@ -2664,6 +2679,90 @@ struct DataSourceFilterView: View {
             }
         }
     }
+}
+
+// MARK: - 지난 목표 (설정 > 지난 목표)
+
+/// 지난 달들의 목표를 보고, 한 달씩 고친다. 이번 달 목표는 바뀌지 않는다.
+struct PastGoalsView: View {
+    let distanceUnit: DistanceUnit
+    let language: AppLanguage
+    let accentColor: Color
+    var onChanged: () -> Void
+    /// 보여 줄 지난 달 수
+    var monthCount = 12
+
+    /// 저장 후 목록을 다시 그리기 위한 값
+    @State private var revision = 0
+    @State private var editingMonth: Date?
+
+    private func t(_ key: LK) -> String { L(key, language) }
+
+    private var months: [Date] {
+        let cal = Calendar.current
+        let start = cal.date(from: cal.dateComponents([.year, .month], from: Date())) ?? Date()
+        return (1...monthCount).compactMap { cal.date(byAdding: .month, value: -$0, to: start) }
+    }
+
+    private func goal(for month: Date) -> (type: GoalType, target: Double) {
+        SharedDataManager.shared.goal(forYear: Calendar.current.component(.year, from: month),
+                                      month: Calendar.current.component(.month, from: month),
+                                      displayUnit: distanceUnit)
+    }
+
+    private func monthTitle(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = language.locale
+        f.setLocalizedDateFormatFromTemplate("MMMM yyyy")
+        return f.string(from: date)
+    }
+
+    private func number(_ v: Double) -> String {
+        v.rounded() == v ? String(format: "%.0f", v) : String(format: "%.1f", v)
+    }
+
+    private func valueText(_ g: (type: GoalType, target: Double)) -> String {
+        "\(number(g.target)) \(g.type.displayUnit(distanceUnit: distanceUnit, lang: language))"
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(months, id: \.self) { month in
+                    let g = goal(for: month)
+                    Button { editingMonth = month } label: {
+                        HStack {
+                            Text(monthTitle(month)).foregroundColor(.primary)
+                            Spacer()
+                            Text(valueText(g)).foregroundColor(.secondary)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(Color(.tertiaryLabel))
+                        }
+                    }
+                }
+            } footer: {
+                Text(t(.pastGoalsFooter))
+            }
+        }
+        .id(revision)
+        .navigationTitle(t(.pastGoalsTitle))
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: Binding(get: { editingMonth.map { IdentifiedMonth(date: $0) } },
+                             set: { editingMonth = $0?.date })) { item in
+            let g = goal(for: item.date)
+            GoalSettingView(goalType: g.type, goalInput: number(g.target), frequency: .daily,
+                            distanceUnit: distanceUnit, language: language,
+                            pastMonthTitle: monthTitle(item.date)) { type, target, _ in
+                SharedDataManager.shared.setPastGoal(forMonth: item.date, type: type,
+                                                     target: target, unit: distanceUnit)
+                revision += 1
+                onChanged()
+            }
+        }
+    }
+
+    private struct IdentifiedMonth: Identifiable { let date: Date; var id: Date { date } }
 }
 
 // MARK: - CalendarView

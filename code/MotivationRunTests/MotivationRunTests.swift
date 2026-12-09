@@ -612,6 +612,39 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertEqual(past.target, 100)
     }
 
+    func testEditingPastMonthGoalOnlyChangesThatMonth() throws {
+        let suite = "MotivationRunTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedDataManager(userDefaults: defaults)
+        // 기록 기능 이전: 기준값 100 km만 있고, 이번 달(12월)에 100 km가 기록된 상태
+        store.saveGoal(type: .distance, target: 100, unit: .km)
+        let now = date(2026, 12, 8)
+        store.recordGoal(type: .distance, target: 100, unit: .km, month: now)
+        store.setPastGoal(forMonth: date(2026, 11, 1), type: .distance, target: 120, unit: .km,
+                          now: now, calendar: cal)
+        let h = store.getGoalHistory()
+        func goal(_ y: Int, _ m: Int) -> Double {
+            SharedDataManager.resolvedGoal(for: date(y, m, 1), history: h, currentType: .distance,
+                currentTarget: 100, unit: .km, calendar: cal).target
+        }
+        XCTAssertEqual(goal(2026, 11), 120)
+        XCTAssertEqual(goal(2026, 10), 100)
+        XCTAssertEqual(goal(2026, 12), 100)
+        XCTAssertEqual(store.getGoalTarget(), 100)
+
+        // 중간 달을 고쳐도 그 다음 달은 원래 보이던 값을 유지한다
+        store.setPastGoal(forMonth: date(2026, 8, 1), type: .distance, target: 50, unit: .km,
+                          now: now, calendar: cal)
+        let h2 = store.getGoalHistory()
+        XCTAssertEqual(SharedDataManager.resolvedGoal(for: date(2026, 9, 1), history: h2,
+            currentType: .distance, currentTarget: 100, unit: .km, calendar: cal).target, 100)
+
+        // 이번 달은 이 경로로 바뀌지 않는다
+        store.setPastGoal(forMonth: now, type: .distance, target: 5, unit: .km, now: now, calendar: cal)
+        XCTAssertFalse(store.getGoalHistory().contains { $0.value == 5 })
+    }
+
     func testExistingGoalBecomesBaselineBeforeFirstChange() throws {
         let suite = "MotivationRunTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

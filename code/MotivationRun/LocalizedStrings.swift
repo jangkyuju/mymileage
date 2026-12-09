@@ -45,6 +45,9 @@ enum LK: String {
     case cancelButton
     case saveButton
     case goalNavTitle
+    case pastGoalNote
+    case pastGoalsTitle
+    case pastGoalsFooter
     case inputErrorMsg
     // GoalType names
     case goalTypeDistance
@@ -401,6 +404,9 @@ private enum Strings {
             .cancelButton:          "Cancel",
             .saveButton:            "Save",
             .goalNavTitle:          "Goal Setting",
+            .pastGoalNote:          "Only this month's goal changes. Your current goal stays the same.",
+            .pastGoalsTitle:        "Past goals",
+            .pastGoalsFooter:       "Goals you set for previous months. Tap a month to fix it — your current goal stays the same.",
             .inputErrorMsg:         "Enter a number greater than 0",
             .goalTypeDistance:      "Distance",
             .goalTypeCalories:      "Calories",
@@ -742,6 +748,9 @@ private enum Strings {
             .cancelButton:          "취소",
             .saveButton:            "저장",
             .goalNavTitle:          "목표 설정",
+            .pastGoalNote:          "이 달의 목표만 바뀌어요. 지금 목표는 그대로예요.",
+            .pastGoalsTitle:        "지난 목표",
+            .pastGoalsFooter:       "지난 달에 정했던 목표예요. 달을 눌러 고칠 수 있고, 지금 목표는 그대로예요.",
             .inputErrorMsg:         "0보다 큰 숫자를 입력해주세요",
             .goalTypeDistance:      "거리",
             .goalTypeCalories:      "칼로리",
@@ -1083,6 +1092,9 @@ private enum Strings {
             .cancelButton:          "Abbrechen",
             .saveButton:            "Speichern",
             .goalNavTitle:          "Zieleinstellung",
+            .pastGoalNote:          "Nur das Ziel dieses Monats ändert sich. Dein aktuelles Ziel bleibt.",
+            .pastGoalsTitle:        "Frühere Ziele",
+            .pastGoalsFooter:       "Ziele früherer Monate. Tippe auf einen Monat, um ihn zu korrigieren – dein aktuelles Ziel bleibt.",
             .inputErrorMsg:         "Bitte eine Zahl größer als 0 eingeben",
             .goalTypeDistance:      "Distanz",
             .goalTypeCalories:      "Kalorien",
@@ -1424,6 +1436,9 @@ private enum Strings {
             .cancelButton:          "Annuler",
             .saveButton:            "Enregistrer",
             .goalNavTitle:          "Paramètres d'objectif",
+            .pastGoalNote:          "Seul l’objectif de ce mois change. Votre objectif actuel reste le même.",
+            .pastGoalsTitle:        "Objectifs passés",
+            .pastGoalsFooter:       "Objectifs des mois précédents. Touchez un mois pour le corriger — votre objectif actuel reste le même.",
             .inputErrorMsg:         "Entrez un nombre supérieur à 0",
             .goalTypeDistance:      "Distance",
             .goalTypeCalories:      "Calories",
@@ -1765,6 +1780,9 @@ private enum Strings {
             .cancelButton:          "取消",
             .saveButton:            "保存",
             .goalNavTitle:          "目标设置",
+            .pastGoalNote:          "只修改这个月的目标，当前目标保持不变。",
+            .pastGoalsTitle:        "过去的目标",
+            .pastGoalsFooter:       "之前各月设定的目标。点按月份即可修改，当前目标保持不变。",
             .inputErrorMsg:         "请输入大于0的数字",
             .goalTypeDistance:      "距离",
             .goalTypeCalories:      "卡路里",
@@ -2106,6 +2124,9 @@ private enum Strings {
             .cancelButton:          "Cancelar",
             .saveButton:            "Guardar",
             .goalNavTitle:          "Configurar meta",
+            .pastGoalNote:          "Solo cambia el objetivo de este mes. Tu objetivo actual se mantiene.",
+            .pastGoalsTitle:        "Objetivos anteriores",
+            .pastGoalsFooter:       "Objetivos de meses anteriores. Toca un mes para corregirlo; tu objetivo actual se mantiene.",
             .inputErrorMsg:         "Ingresa un número mayor que 0",
             .goalTypeDistance:      "Distancia",
             .goalTypeCalories:      "Calorías",

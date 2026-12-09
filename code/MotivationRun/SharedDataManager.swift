@@ -129,6 +129,36 @@ class SharedDataManager {
         }
     }
 
+    /// 지난 달의 목표를 사후에 고친다 (기록 기능 이전 달 등). 이번 달·미래는 saveGoal을 쓴다.
+    /// 그 다음 달에 기록이 없으면 지금까지 보이던 값을 먼저 고정해, 고친 값이 뒤로 번지지 않게 한다.
+    func setPastGoal(forMonth month: Date, type: GoalType, target: Double, unit: DistanceUnit,
+                     now: Date = Date(), calendar: Calendar = .current) {
+        let key = Self.monthKey(month, calendar: calendar)
+        let currentKey = Self.monthKey(now, calendar: calendar)
+        guard target > 0, key < currentKey else { return }
+        var list = getGoalHistory()
+        if let next = calendar.date(byAdding: .month, value: 1, to: month) {
+            let nextKey = Self.monthKey(next, calendar: calendar)
+            if !list.contains(where: { $0.month == nextKey }) {
+                let carried: GoalHistoryEntry
+                if nextKey >= currentKey {
+                    carried = GoalHistoryEntry(month: nextKey, type: getGoalType(),
+                        value: Self.normalizedGoal(getGoalTarget(), type: getGoalType(), unit: getDistanceUnit()))
+                } else {
+                    let r = Self.resolvedGoal(for: next, history: list, currentType: getGoalType(),
+                                              currentTarget: getGoalTarget(), unit: .km, calendar: calendar)
+                    carried = GoalHistoryEntry(month: nextKey, type: r.type, value: r.target)
+                }
+                list.append(carried)
+            }
+        }
+        list.removeAll { $0.month == key }
+        list.append(GoalHistoryEntry(month: key, type: type,
+                                     value: Self.normalizedGoal(target, type: type, unit: unit)))
+        list.sort { $0.month < $1.month }
+        saveGoalHistory(list)
+    }
+
     /// 앱을 연 달마다 현재 목표를 한 번 남긴다 (목표를 바꾸지 않은 달도 기록되도록).
     func ensureGoalRecordedForCurrentMonth(now: Date = Date()) {
         let key = Self.monthKey(now)
