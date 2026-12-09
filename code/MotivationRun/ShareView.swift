@@ -197,7 +197,7 @@ struct ShareView: View {
                     ScrollViewReader { scrollProxy in
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 0) {
-                            QuietPageHeader(title: t(.quietShareTitle), titleSize: 27, guide: .share)
+                            QuietPageHeader(title: "Share", guide: .share)
                                 .padding(.horizontal, 20)
                                 .padding(.bottom, 10.4)
                             kindTabs

@@ -62,7 +62,7 @@ struct LogView: View {
                 ScrollViewReader { scrollProxy in
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 0) {
-                        QuietPageHeader(title: t(.quietLogTitle), subtitle: t(.quietLogSubtitle), guide: .log)
+                        QuietPageHeader(title: "Log", guide: .log)
                             .padding(.bottom, 14.7)
                         monthLine
                             .guideAnchor(.logMonth)

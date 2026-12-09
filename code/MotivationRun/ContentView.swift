@@ -180,6 +180,19 @@ struct ContentView: View {
     }
 
     // MARK: - 선택된 월 표시 문자열
+    /// 대시보드 머리말은 언어 설정과 무관하게 항상 영어 ("December 2026")
+    private var headerMonthString: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMMM yyyy"
+        var comps = DateComponents()
+        comps.year = selectedYear
+        comps.month = selectedMonth
+        comps.day = 1
+        guard let date = Calendar.current.date(from: comps) else { return "" }
+        return f.string(from: date)
+    }
+
     private var selectedMonthString: String {
         let f = DateFormatter()
         f.locale = appLanguage.locale
@@ -497,8 +510,8 @@ struct ContentView: View {
     private var monthNavigator: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(selectedMonthString).font(AppFont.title(.semiBold)).tracking(-1.1).foregroundStyle(cText)
-                Text(t(.quietOverview)).font(AppFont.caption()).foregroundStyle(cSub)
+                Text(headerMonthString).font(AppFont.title(.semiBold)).tracking(-1.1).foregroundStyle(cText)
+                Text("Your monthly running overview").font(AppFont.caption()).foregroundStyle(cSub)
             }
             Spacer(minLength: 8)
             HStack(spacing: 2) {
@@ -1767,7 +1780,7 @@ struct SettingsTabView: View {
                 ScrollViewReader { scrollProxy in
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
-                        QuietPageHeader(title: t(.quietSettingsTitle), subtitle: t(.quietSettingsSubtitle), guide: .settings)
+                        QuietPageHeader(title: "Settings", guide: .settings)
                             .padding(.bottom, 20)
 
                         // APPEARANCE + KEY COLOR
@@ -2684,7 +2697,7 @@ struct CalendarView: View {
                 ScrollViewReader { scrollProxy in
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
-                        QuietPageHeader(title: t(.quietCalendarTitle), subtitle: t(.quietCalendarSubtitle), guide: .calendar)
+                        QuietPageHeader(title: "Calendar", guide: .calendar)
                             .padding(.bottom, 14.1)
                         VStack(spacing: 0) {
                             monthPicker
