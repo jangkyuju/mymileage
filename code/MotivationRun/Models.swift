@@ -321,6 +321,14 @@ struct RunSession: Codable, Identifiable {
     var calories: Double
     var durationMinutes: Double
     var avgHeartRateBpm: Double? = nil
+    /// 기록 출처. nil = Apple 건강 (이 필드 이전에 저장된 데이터 포함)
+    var source: RunSource? = nil
+
+    /// 사용자가 앱에서 직접 입력한 기록 — 앱에만 저장되고, 고치거나 지울 수 있다
+    var isManual: Bool { source == .manual }
+
+    /// 메모·체감 난이도를 묶는 키 — 건강 기록은 워크아웃 UUID, 수기 기록은 자기 id
+    var journalID: UUID? { hkWorkoutID ?? (isManual ? id : nil) }
 
     var paceMinPerKm: Double {
         guard distanceKm > 0 else { return 0 }
@@ -333,6 +341,11 @@ struct RunSession: Codable, Identifiable {
         let seconds = totalSeconds % 60
         return "\(minutes)'\(String(format: "%02d", seconds))\""
     }
+}
+
+enum RunSource: String, Codable {
+    case healthKit
+    case manual
 }
 
 // MARK: - MonthlyStats

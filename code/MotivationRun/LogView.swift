@@ -26,6 +26,7 @@ struct LogView: View {
     @State private var isLoading = false
     /// "yyyy-MM" of the month on screen; nil = current month
     @State private var monthKey: String? = nil
+    @State private var showAddRun = false
 
     private func t(_ key: LK) -> String { L(key, appLanguage) }
     private var cAccent: Color  { themeBackground.isDark ? themeAccent.colorDark : themeAccent.color }
@@ -73,7 +74,18 @@ struct LogView: View {
                             Text(t(.quietRunningLog)).font(AppFont.face(.semiBold, size: 15)).tracking(-0.3).foregroundStyle(cText)
                                 .accessibilityAddTraits(.isHeader)
                             Spacer()
-                            Text(t(.quietNewestFirst)).font(AppFont.caption()).foregroundStyle(cSub)
+                            Button { showAddRun = true } label: {
+                                LucideIcon("plus", size: 17)
+                                    .foregroundStyle(cAccent)
+                                    .frame(width: 30, height: 30)
+                                    .background(ThemeTokens(background: themeBackground, accent: themeAccent).accentSurface, in: Circle())
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.vertical, -7)
+                            .padding(.trailing, -7)
+                            .accessibilityLabel(t(.manualAddTitle))
                         }
                         .padding(.top, 22)
                         .padding(.bottom, 13)
@@ -113,6 +125,18 @@ struct LogView: View {
             .preferredColorScheme(themeBackground.colorScheme)
             .onAppear { fetchSessions() }
             .onChange(of: appLanguage) { fetchSessions() }
+            .onReceive(NotificationCenter.default.publisher(for: SharedDataManager.manualRunsDidChange)) { _ in
+                fetchSessions(force: true)
+            }
+            .sheet(isPresented: $showAddRun) {
+                ManualRunEditor(existing: nil, distanceUnit: distanceUnit, language: appLanguage,
+                                accentColor: cAccent,
+                                otherRuns: monthGroups.flatMap(\.sessions),
+                                initialDate: currentKey == Self.key(for: Date()) ? Date() : monthDate(currentKey)
+                                    .addingTimeInterval(7 * 3600)) { run in
+                    monthKey = Self.key(for: run.date)
+                }
+            }
         }
     }
 
@@ -211,8 +235,8 @@ struct LogView: View {
                     in: RoundedRectangle(cornerRadius: QuietStyle.cardRadius))
     }
 
-    private func fetchSessions() {
-        guard !isLoading else { return }
+    private func fetchSessions(force: Bool = false) {
+        guard force || !isLoading else { return }
         isLoading = true
         HealthKitService.shared.fetchAllRunningSessions { sessions in
             monthGroups = groupByMonth(sessions: sessions)
@@ -284,7 +308,7 @@ struct RunSessionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(dateTimeStr)
+                Text(session.isManual ? "\(dateTimeStr) · \(L(.manualBadge, language))" : dateTimeStr)
                 Spacer()
                 Text(String(format: L(.quietRunFmt, language), runNumber))
             }
@@ -330,5 +354,183 @@ struct RunSessionCard: View {
         if let hr = session.avgHeartRateBpm, hr > 0 {
             Text("\(Int(hr.rounded())) bpm")
         }
+    }
+}
+
+
+// MARK: - 수기 러닝 입력 (기록 탭 + 버튼 / 상세 화면 수정)
+
+struct ManualRunEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let existing: RunSession?
+    let distanceUnit: DistanceUnit
+    let language: AppLanguage
+    let accentColor: Color
+    /// 중복 경고용 — 이미 있는 기록들
+    var otherRuns: [RunSession] = []
+    var onSaved: (RunSession) -> Void = { _ in }
+    var onDeleted: () -> Void = {}
+
+    @State private var date: Date
+    @State private var distanceText: String
+    @State private var hours: String
+    @State private var minutes: String
+    @State private var seconds: String
+    @State private var caloriesText: String
+    @State private var heartRateText: String
+    @State private var showInvalid = false
+    @State private var confirmDelete = false
+
+    init(existing: RunSession?, distanceUnit: DistanceUnit, language: AppLanguage, accentColor: Color,
+         otherRuns: [RunSession] = [], initialDate: Date = Date(),
+         onDeleted: @escaping () -> Void = {}, onSaved: @escaping (RunSession) -> Void = { _ in }) {
+        self.existing = existing
+        self.distanceUnit = distanceUnit
+        self.language = language
+        self.accentColor = accentColor
+        self.otherRuns = otherRuns
+        self.onSaved = onSaved
+        self.onDeleted = onDeleted
+        let totalSec = Int(((existing?.durationMinutes ?? 0) * 60).rounded())
+        func field(_ v: Double?, _ fmt: String) -> String { v.map { $0 > 0 ? String(format: fmt, $0) : "" } ?? "" }
+        _date = State(initialValue: min(existing?.date ?? initialDate, Date()))
+        _distanceText = State(initialValue: field(existing.map { $0.distanceKm * distanceUnit.conversionFromKm }, "%.2f"))
+        _hours = State(initialValue: totalSec >= 3600 ? "\(totalSec / 3600)" : "")
+        _minutes = State(initialValue: totalSec > 0 ? "\(totalSec % 3600 / 60)" : "")
+        _seconds = State(initialValue: totalSec > 0 ? "\(totalSec % 60)" : "")
+        _caloriesText = State(initialValue: field(existing?.calories, "%.0f"))
+        _heartRateText = State(initialValue: field(existing?.avgHeartRateBpm, "%.0f"))
+    }
+
+    private func t(_ key: LK) -> String { L(key, language) }
+    private func number(_ text: String) -> Double? {
+        Double(text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces))
+    }
+    private var distance: Double { number(distanceText) ?? 0 }
+    private var durationSec: Int {
+        Int(number(hours) ?? 0) * 3600 + Int(number(minutes) ?? 0) * 60 + Int(number(seconds) ?? 0)
+    }
+    private var isValid: Bool { distance > 0 && durationSec > 0 }
+
+    private var paceText: String {
+        guard isValid else { return "–" }
+        let s = Int((Double(durationSec) / distance).rounded())
+        return "\(s / 60)′\(String(format: "%02d", s % 60))″ /\(distanceUnit.symbol)"
+    }
+
+    /// 같은 날, 비슷한 거리의 건강 기록이 있으면 경고만 한다 (저장은 막지 않음)
+    private var looksDuplicate: Bool {
+        guard distance > 0 else { return false }
+        let km = distance / distanceUnit.conversionFromKm
+        return otherRuns.contains {
+            !$0.isManual && Calendar.current.isDate($0.date, inSameDayAs: date)
+                && abs($0.distanceKm - km) <= max(0.3, km * 0.05)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker(t(.manualDateTime), selection: $date, in: ...Date())
+                    HStack {
+                        Text(t(.manualDistance))
+                        Spacer()
+                        TextField("0.00", text: $distanceText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 110)
+                        Text(distanceUnit.symbol).foregroundColor(.secondary)
+                    }
+                    HStack(spacing: 6) {
+                        Text(t(.manualDuration))
+                        Spacer()
+                        durationField($hours, "h")
+                        durationField($minutes, "m")
+                        durationField($seconds, "s")
+                    }
+                    HStack {
+                        Text(t(.manualPace))
+                        Spacer()
+                        Text(paceText).foregroundColor(.secondary)
+                    }
+                } footer: {
+                    if showInvalid && !isValid {
+                        Text(t(.manualInvalid)).foregroundColor(.red)
+                    } else if looksDuplicate {
+                        Text(t(.manualDuplicateWarn)).foregroundColor(.orange)
+                    }
+                }
+                Section {
+                    optionalRow(t(.manualCalories), $caloriesText, unit: "kcal")
+                    optionalRow(t(.manualHeartRate), $heartRateText, unit: "bpm")
+                } footer: {
+                    Text(t(.manualFooter))
+                }
+                if existing != nil {
+                    Section {
+                        Button(t(.manualDelete), role: .destructive) { confirmDelete = true }
+                    }
+                }
+            }
+            .navigationTitle(existing == nil ? t(.manualAddTitle) : t(.manualEditTitle))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button(t(.cancelButton)) { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(t(.saveButton)) { save() }.bold()
+                }
+            }
+            .confirmationDialog(t(.manualDeleteConfirm), isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button(t(.manualDelete), role: .destructive) {
+                    if let existing { SharedDataManager.shared.deleteManualRun(id: existing.id) }
+                    onDeleted()
+                    dismiss()
+                }
+            }
+        }
+        .tint(accentColor)
+    }
+
+    private func durationField(_ text: Binding<String>, _ unit: String) -> some View {
+        HStack(spacing: 2) {
+            TextField("0", text: text)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 34)
+            Text(unit).foregroundColor(.secondary)
+        }
+    }
+
+    private func optionalRow(_ title: String, _ text: Binding<String>, unit: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            TextField("–", text: text)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .frame(maxWidth: 90)
+            Text(unit).foregroundColor(.secondary)
+        }
+    }
+
+    private func save() {
+        guard isValid else { showInvalid = true; return }
+        let hr = number(heartRateText) ?? 0
+        let run = RunSession(
+            id: existing?.id ?? UUID(),
+            hkWorkoutID: nil,
+            date: date,
+            distanceKm: distance / distanceUnit.conversionFromKm,
+            calories: max(number(caloriesText) ?? 0, 0),
+            durationMinutes: Double(durationSec) / 60,
+            avgHeartRateBpm: hr > 0 ? hr : nil,
+            source: .manual
+        )
+        SharedDataManager.shared.saveManualRun(run)
+        onSaved(run)
+        dismiss()
     }
 }

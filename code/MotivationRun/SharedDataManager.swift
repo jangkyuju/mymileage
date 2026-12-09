@@ -469,6 +469,86 @@ class SharedDataManager {
         return pref
     }
 
+    // MARK: - Manual runs (앱에서 직접 입력한 러닝)
+    //
+    // 이 앱에 저장되는 러닝 기록은 수기 입력분뿐이다. Apple 건강 기록은 저장하지 않고
+    // 매번 읽어 오며, 읽어 오는 곳(HealthKitService)에서 수기 기록과 합친다.
+
+    private let manualRunsKey = "manualRuns"
+    static let manualRunsDidChange = Notification.Name("manualRunsDidChange")
+
+    func getManualRuns() -> [RunSession] {
+        guard let data = userDefaults?.data(forKey: manualRunsKey),
+              let runs = try? JSONDecoder().decode([RunSession].self, from: data) else { return [] }
+        return runs
+    }
+
+    private func setManualRuns(_ runs: [RunSession]) {
+        guard let data = try? JSONEncoder().encode(runs) else { return }
+        userDefaults?.set(data, forKey: manualRunsKey)
+    }
+
+    /// 추가 또는 수정 (같은 id면 덮어쓴다)
+    func saveManualRun(_ run: RunSession, now: Date = Date()) {
+        var run = run
+        run.source = .manual
+        run.hkWorkoutID = nil
+        var runs = getManualRuns().filter { $0.id != run.id }
+        runs.append(run)
+        setManualRuns(runs)
+        manualRunsChanged(now: now)
+    }
+
+    func deleteManualRun(id: UUID, now: Date = Date()) {
+        setManualRuns(getManualRuns().filter { $0.id != id })
+        var journal = loadAllJournalEntries()
+        if journal.removeValue(forKey: id.uuidString) != nil,
+           let data = try? JSONEncoder().encode(journal) {
+            userDefaults?.set(data, forKey: journalKey)
+        }
+        manualRunsChanged(now: now)
+    }
+
+    /// 이번 달 합계(위젯·대시보드)를 다시 계산하고 화면들에 알린다
+    private func manualRunsChanged(now: Date) {
+        saveMonthlyStats(Self.applyingManualRuns(getManualRuns(), to: getMonthlyStats(), now: now,
+                                                 goalType: getGoalType(), goalTarget: getGoalTarget()))
+        let post = { NotificationCenter.default.post(name: Self.manualRunsDidChange, object: nil) }
+        if Thread.isMainThread { post() } else { DispatchQueue.main.async(execute: post) }
+    }
+
+    /// 건강 기록 + 수기 기록, 최신순
+    static func merged(healthKit: [RunSession], manual: [RunSession]) -> [RunSession] {
+        (healthKit.filter { !$0.isManual } + manual).sorted { $0.date > $1.date }
+    }
+
+    /// 이번 달 합계에 수기 기록을 반영한다. 이미 들어 있던 수기 분은 빼고 다시 더하므로
+    /// 몇 번을 불러도 결과가 같다. 지난 달 합계였다면 이번 달 수기 기록만으로 새로 만든다.
+    static func applyingManualRuns(_ manual: [RunSession], to stats: MonthlyStats?, now: Date,
+                                   goalType: GoalType, goalTarget: Double,
+                                   calendar: Calendar = .current) -> MonthlyStats {
+        let c = calendar.dateComponents([.year, .month], from: now)
+        let year = c.year ?? 0, month = c.month ?? 0
+        var base = stats.flatMap { $0.year == year && $0.month == month ? $0 : nil }
+            ?? MonthlyStats(year: year, month: month, totalDistanceKm: 0, totalCalories: 0,
+                            totalDurationMinutes: 0, goalType: goalType, goalTarget: goalTarget,
+                            lastSyncTime: stats?.lastSyncTime ?? now, activitiesCount: 0, sessions: [],
+                            totalSteps: nil, avgHeartRateBpm: nil)
+        let old = base.sessions.filter(\.isManual)
+        let new = manual.filter {
+            let m = calendar.dateComponents([.year, .month], from: $0.date)
+            return m.year == year && m.month == month
+        }
+        base.totalDistanceKm      += new.reduce(0) { $0 + $1.distanceKm } - old.reduce(0) { $0 + $1.distanceKm }
+        base.totalCalories        += new.reduce(0) { $0 + $1.calories } - old.reduce(0) { $0 + $1.calories }
+        base.totalDurationMinutes += new.reduce(0) { $0 + $1.durationMinutes } - old.reduce(0) { $0 + $1.durationMinutes }
+        base.activitiesCount      += new.count - old.count
+        base.sessions = merged(healthKit: base.sessions, manual: new)
+        base.goalType = goalType
+        base.goalTarget = goalTarget
+        return base
+    }
+
     // MARK: - 전체 초기화
     //
     // 반드시 유지: "isPro"를 포함하지 않는다. 데이터 초기화가 유료 구매 상태를
@@ -480,7 +560,7 @@ class SharedDataManager {
                     "notificationSettings", "hasWidgetBgImage",
                     "widgetBgIsDark", "widgetDesign", "workoutSourcePreference",
                     "galleryImageIDs", "activeGalleryID",
-                    "appLanguage", "journalEntries", "goalHistory"]
+                    "appLanguage", "journalEntries", "goalHistory", "manualRuns"]
 
     func resetAll() {
         Self.resettableKeys.forEach { userDefaults?.removeObject(forKey: $0) }

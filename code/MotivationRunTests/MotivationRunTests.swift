@@ -612,6 +612,73 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertEqual(past.target, 100)
     }
 
+    // MARK: - Manual runs
+
+    func testOldRunSessionDataDecodesAsHealthKit() throws {
+        let json = #"[{"id":"\#(UUID().uuidString)","date":0,"distanceKm":5,"calories":300,"durationMinutes":30}]"#
+        let runs = try JSONDecoder().decode([RunSession].self, from: Data(json.utf8))
+        XCTAssertFalse(runs[0].isManual)
+        XCTAssertNil(runs[0].journalID)
+    }
+
+    func testManualRunsAreStoredEditedAndDeleted() throws {
+        let suite = "MotivationRunTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedDataManager(userDefaults: defaults)
+        let now = date(2026, 12, 8)
+        var run = RunSession(id: UUID(), hkWorkoutID: UUID(), date: date(2026, 12, 3),
+                             distanceKm: 5, calories: 0, durationMinutes: 30)
+        store.saveManualRun(run, now: now)
+        XCTAssertEqual(store.getManualRuns().count, 1)
+        XCTAssertTrue(store.getManualRuns()[0].isManual)
+        XCTAssertNil(store.getManualRuns()[0].hkWorkoutID)
+        XCTAssertEqual(store.getManualRuns()[0].journalID, run.id)
+
+        run.distanceKm = 8
+        store.saveManualRun(run, now: now)
+        XCTAssertEqual(store.getManualRuns().map(\.distanceKm), [8])
+
+        store.deleteManualRun(id: run.id, now: now)
+        XCTAssertTrue(store.getManualRuns().isEmpty)
+    }
+
+    func testMergedSessionsAreNewestFirstAndIncludeManual() {
+        let hk = [run(2026, 12, 1, km: 3), run(2026, 12, 5, km: 4)]
+        var manual = run(2026, 12, 3, km: 10); manual.source = .manual
+        let all = SharedDataManager.merged(healthKit: hk, manual: [manual])
+        XCTAssertEqual(all.map(\.distanceKm), [4, 10, 3])
+    }
+
+    func testMonthlyStatsIncludeManualRunsOnceAndOnlyThisMonth() {
+        let now = date(2026, 12, 8)
+        let hk = run(2026, 12, 2, km: 5)
+        let stats = MonthlyStats(year: 2026, month: 12, totalDistanceKm: 5, totalCalories: 300,
+                                 totalDurationMinutes: 30, goalType: .distance, goalTarget: 100,
+                                 lastSyncTime: now, activitiesCount: 1, sessions: [hk],
+                                 totalSteps: nil, avgHeartRateBpm: nil)
+        var thisMonth = run(2026, 12, 6, km: 7); thisMonth.source = .manual
+        var lastMonth = run(2026, 11, 20, km: 9); lastMonth.source = .manual
+        let once = SharedDataManager.applyingManualRuns([thisMonth, lastMonth], to: stats, now: now,
+            goalType: .distance, goalTarget: 100, calendar: cal)
+        XCTAssertEqual(once.totalDistanceKm, 12, accuracy: 0.001)
+        XCTAssertEqual(once.activitiesCount, 2)
+        // 다시 적용해도 두 번 더해지지 않는다
+        let twice = SharedDataManager.applyingManualRuns([thisMonth, lastMonth], to: once, now: now,
+            goalType: .distance, goalTarget: 100, calendar: cal)
+        XCTAssertEqual(twice.totalDistanceKm, 12, accuracy: 0.001)
+        // 삭제하면 건강 기록만 남는다
+        let removed = SharedDataManager.applyingManualRuns([], to: twice, now: now,
+            goalType: .distance, goalTarget: 100, calendar: cal)
+        XCTAssertEqual(removed.totalDistanceKm, 5, accuracy: 0.001)
+        XCTAssertEqual(removed.activitiesCount, 1)
+        // 지난 달 합계였다면 이번 달 수기 기록만으로 새로 만든다
+        let rolled = SharedDataManager.applyingManualRuns([thisMonth], to: stats, now: date(2027, 1, 2),
+            goalType: .distance, goalTarget: 100, calendar: cal)
+        XCTAssertEqual(rolled.month, 1)
+        XCTAssertEqual(rolled.totalDistanceKm, 0)
+    }
+
     func testEditingPastMonthGoalOnlyChangesThatMonth() throws {
         let suite = "MotivationRunTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

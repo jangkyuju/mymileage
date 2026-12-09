@@ -22,6 +22,7 @@ struct RunSessionDetailView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openShareForRun) private var openShareForRun
+    @State private var showEditor = false
     @State private var difficulty: Double = 0.5
     @State private var diary: String = ""
     @FocusState private var isDiaryFocused: Bool
@@ -91,6 +92,15 @@ struct RunSessionDetailView: View {
                         .contentShape(Rectangle())
                     }
                     Spacer()
+                    if session.isManual {
+                        Button { saveJournal(); showEditor = true } label: {
+                            Text(t(.manualEdit)).font(AppFont.face(.medium, size: 13))
+                                .foregroundStyle(cAccent)
+                                .padding(.horizontal, 14)
+                                .frame(height: 36)
+                                .background(ThemeTokens(background: themeBackground, accent: themeAccent).accentSurfaceOnPaper, in: Capsule())
+                        }
+                    }
                     if openShareForRun != nil {
                         Button { shareRun() } label: {
                             LucideIcon("share-2")
@@ -137,6 +147,11 @@ struct RunSessionDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .preferredColorScheme(themeBackground.colorScheme)
         .onAppear { loadJournal() }
+        .sheet(isPresented: $showEditor) {
+            // 저장·삭제 후에는 목록으로 돌아가 새 값을 보여 준다
+            ManualRunEditor(existing: session, distanceUnit: distanceUnit, language: appLanguage,
+                            accentColor: cAccent, onDeleted: { dismiss() }) { _ in dismiss() }
+        }
         .onDisappear { saveJournal() }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -243,12 +258,12 @@ struct RunSessionDetailView: View {
             HStack {
                 Text(t(.quietEffortLevel)).font(AppFont.face(.medium, size: 13)).foregroundColor(cText)
                 Spacer()
-                if session.hkWorkoutID != nil {
+                if session.journalID != nil {
                     Text(difficultyLabel(difficulty)).font(AppFont.callout()).foregroundColor(cAccent)
                 }
             }
             .padding(.bottom, 14)
-            if session.hkWorkoutID != nil {
+            if session.journalID != nil {
                 QuietSlider(value: $difficulty, accent: cAccent, track: themeBackground.lineColor,
                             label: t(.quietEffortLevel), valueText: difficultyLabel(difficulty))
                 HStack {
@@ -271,7 +286,7 @@ struct RunSessionDetailView: View {
 
     private var notesCard: some View {
         Group {
-            if session.hkWorkoutID != nil {
+            if session.journalID != nil {
                 ZStack(alignment: .topLeading) {
                     if diary.isEmpty {
                         Text(t(.journalDiaryPlaceholder))
@@ -306,14 +321,14 @@ struct RunSessionDetailView: View {
     // MARK: - Persistence
 
     private func loadJournal() {
-        guard let wid = session.hkWorkoutID,
+        guard let wid = session.journalID,
               let entry = SharedDataManager.shared.loadJournalEntry(for: wid) else { return }
         difficulty = entry.difficulty
         diary = entry.diary
     }
 
     private func saveJournal() {
-        guard let wid = session.hkWorkoutID else { return }
+        guard let wid = session.journalID else { return }
         SharedDataManager.shared.saveJournalEntry(
             RunJournalEntry(difficulty: difficulty, diary: diary, updatedAt: Date()),
             for: wid

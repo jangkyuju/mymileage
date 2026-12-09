@@ -468,6 +468,13 @@ struct ContentView: View {
                 WidgetCenter.shared.reloadAllTimelines()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: SharedDataManager.manualRunsDidChange)) { _ in
+            // 수기 기록이 바뀌면 합계·목록·위젯을 바로 다시 계산 (건강 데이터는 다시 읽지 않아도 됨)
+            loadData()
+            isLoadingSessions = false
+            fetchAllSessions()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
         .sheet(isPresented: $showHelpSheet) {
             HelpView(language: appLanguage,
                      cAccent: cAccent, cBg: cBg, cCard: cCard, cText: cText, cSub: cSub)

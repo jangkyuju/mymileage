@@ -118,7 +118,9 @@ class HealthKitService {
             sessions: thisMonth,
             totalSteps: nil, avgHeartRateBpm: nil
         )
-        SharedDataManager.shared.saveMonthlyStats(stats)
+        SharedDataManager.shared.saveMonthlyStats(SharedDataManager.applyingManualRuns(
+            SharedDataManager.shared.getManualRuns(), to: stats, now: now,
+            goalType: stats.goalType, goalTarget: stats.goalTarget))
         // 실기기 HealthKit 쿼리 지연을 흉내 — 동기화 배너·당겨서 새로고침 확인용
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { completion(true) }
         #else
@@ -215,7 +217,9 @@ class HealthKitService {
                 avgHeartRateBpm:      avgHR
             )
 
-            SharedDataManager.shared.saveMonthlyStats(stats)
+            SharedDataManager.shared.saveMonthlyStats(SharedDataManager.applyingManualRuns(
+            SharedDataManager.shared.getManualRuns(), to: stats, now: now,
+            goalType: stats.goalType, goalTarget: stats.goalTarget))
             DispatchQueue.main.async { completion(true) }
         }
 
@@ -227,10 +231,12 @@ class HealthKitService {
 
     func fetchAllRunningSessions(completion: @escaping ([RunSession]) -> Void) {
         #if targetEnvironment(simulator)
-        let sessions = Self.buildMockSessions()
+        let sessions = SharedDataManager.merged(healthKit: Self.buildMockSessions(),
+                                                manual: SharedDataManager.shared.getManualRuns())
         DispatchQueue.main.async { completion(sessions) }
         #else
-        guard isAvailable() else { completion([]); return }
+        let manual = SharedDataManager.shared.getManualRuns()
+        guard isAvailable() else { completion(SharedDataManager.merged(healthKit: [], manual: manual)); return }
 
         let predicate = HKQuery.predicateForWorkouts(with: .running)
         let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)
@@ -243,14 +249,14 @@ class HealthKitService {
         ) { [weak self] _, samples, error in
             guard let self = self, let workouts = samples as? [HKWorkout], error == nil else {
                 print("❌ [HealthKit] 전체 러닝 조회 실패: \(error?.localizedDescription ?? "unknown")")
-                DispatchQueue.main.async { completion([]) }
+                DispatchQueue.main.async { completion(SharedDataManager.merged(healthKit: [], manual: manual)) }
                 return
             }
 
             let sourcePref = SharedDataManager.shared.getWorkoutSourcePreference()
             let filtered = workouts.filter { sourcePref.allows(bundleID: $0.sourceRevision.source.bundleIdentifier) }
 
-            let sessions: [RunSession] = filtered.map { workout in
+            let healthSessions: [RunSession] = filtered.map { workout in
                 RunSession(
                     id: UUID(),
                     hkWorkoutID: workout.uuid,
@@ -262,6 +268,7 @@ class HealthKitService {
                 )
             }
 
+            let sessions = SharedDataManager.merged(healthKit: healthSessions, manual: manual)
             DispatchQueue.main.async { completion(sessions) }
         }
 
