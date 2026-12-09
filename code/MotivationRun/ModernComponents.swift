@@ -26,14 +26,14 @@ struct QuietPageHeader: View {
     var title: String? = nil
     var subtitle: String? = nil
     var titleSize: CGFloat = 29
-    /// 지정하면 ↗ 버튼이 이 화면의 안내를 연다
+    /// 지정하면 i 버튼이 이 화면의 안내를 연다
     var guide: GuideScreen? = nil
     @EnvironmentObject private var themeStore: ThemeStore
     @Environment(\.startGuide) private var startGuide
     private var tokens: ThemeTokens { themeStore.tokens }
 
     private var guideIcon: some View {
-        LucideIcon("move-up-right", size: 16)
+        LucideIcon("info", size: 18)
             .foregroundStyle(tokens.accentColor)
             .frame(width: 30, height: 30)
             .background(tokens.accentSurface, in: Circle())

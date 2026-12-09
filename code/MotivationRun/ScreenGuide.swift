@@ -3,7 +3,7 @@ import UIKit
 
 // MARK: - 화면 안내(코치마크)
 //
-// 각 탭 헤더의 ↗ 버튼을 누르면 화면을 어둡게 깔고, 요소를 하나씩 밝혀 설명한다.
+// 각 탭 헤더의 i 버튼을 누르면 화면을 어둡게 깔고, 요소를 하나씩 밝혀 설명한다.
 // - 대상 요소: `.guideAnchor(.x)` 로 표시 (위치는 anchor preference 로 모은다)
 // - 탭 루트: `.guideHost(screen:language:)` 로 오버레이를 붙인다
 // - 스크롤: `.guideScroll(proxy, screen:)` 로 다음 대상이 화면에 들어오게 한다
@@ -115,7 +115,7 @@ private struct StartGuideKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// 헤더 ↗ 버튼이 호출한다. 없으면 버튼은 장식으로만 보인다.
+    /// 헤더 i 버튼이 호출한다. 없으면 버튼은 장식으로만 보인다.
     var startGuide: ((GuideScreen) -> Void)? {
         get { self[StartGuideKey.self] }
         set { self[StartGuideKey.self] = newValue }
@@ -134,7 +134,8 @@ struct GuideAnchorKey: PreferenceKey {
 extension View {
     /// 안내에서 밝힐 요소. 스크롤 대상 id 로도 쓴다.
     func guideAnchor(_ target: GuideTarget) -> some View {
-        id(target).anchorPreference(key: GuideAnchorKey.self, value: .bounds) { [target: $0] }
+        // transform(merge): 바깥 묶음에 붙여도 안쪽 줄들의 위치를 덮어쓰지 않는다
+        id(target).transformAnchorPreference(key: GuideAnchorKey.self, value: .bounds) { $0[target] = $1 }
     }
 
     @ViewBuilder
@@ -254,18 +255,10 @@ private struct GuideOverlay: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             SpotlightShape(hole: hole, radius: radius + 4)
-                .fill(Color.black.opacity(0.62), style: FillStyle(eoFill: true))
+                .fill(Color.black.opacity(tokens.background.isDark ? 0.74 : 0.62), style: FillStyle(eoFill: true))
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onNext)
                 .accessibilityHidden(true)
-
-            if let hole {
-                RoundedRectangle(cornerRadius: radius + 6, style: .continuous)
-                    .stroke(tokens.accentColor.opacity(0.85), lineWidth: 2)
-                    .frame(width: hole.width + 4, height: hole.height + 4)
-                    .position(x: hole.midX, y: hole.midY)
-                    .allowsHitTesting(false)
-            }
 
             if pullHint && hole == nil {
                 PullHint(color: tokens.accentColor)

@@ -240,13 +240,13 @@ struct ContentView: View {
         // Tab views stay alive between switches, so scroll state is kept.
         TabView(selection: $selectedTab) {
             dashboardTab()
-                .tabItem { Label("Dashboard", systemImage: "chart.bar") }
+                .tabItem { Label(t(.tabDashboard), systemImage: "chart.bar") }
                 .tag(0)
 
             LogView(themeAccent: themeAccent, themeBackground: themeBackground,
                     distanceUnit: distanceUnit, appLanguage: appLanguage,
                     tabBarHeight: 0)
-                .tabItem { Label("Log", systemImage: "list.bullet.rectangle") }
+                .tabItem { Label(t(.tabLog), systemImage: "list.bullet.rectangle") }
                 .tag(1)
 
             CalendarView(themeAccent: themeAccent, themeBackground: themeBackground,
@@ -254,7 +254,7 @@ struct ContentView: View {
                          allSessions: allSessions,
                          goalType: goalType, goalTarget: goalTarget, goalHistory: goalHistory,
                          tabBarHeight: 0)
-                .tabItem { Label("Calendar", systemImage: "calendar") }
+                .tabItem { Label(t(.tabCalendar), systemImage: "calendar") }
                 .tag(2)
 
             ShareView(sessions: allSessions,
@@ -269,7 +269,7 @@ struct ContentView: View {
                       isPro: storeManager.isPro,
                       runRequest: shareRequest)
                 .equatable()
-                .tabItem { Label("Share", systemImage: "square.and.arrow.up") }
+                .tabItem { Label(t(.shareTitle), systemImage: "square.and.arrow.up") }
                 .tag(3)
 
             SettingsTabView(
@@ -300,7 +300,7 @@ struct ContentView: View {
                 lastSync: lastSync,
                 tabBarHeight: 0
             )
-            .tabItem { Label("Settings", systemImage: "gearshape") }
+            .tabItem { Label(t(.tabSettings), systemImage: "gearshape") }
             .tag(4)
         }
         .tint(cAccent)
@@ -327,7 +327,7 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(
                 language: $appLanguage,
-                cAccent: cAccent, cBg: cBg, cCard: cCard, cText: cText, cSub: cSub
+                tokens: ThemeTokens(background: themeBackground, accent: themeAccent)
             ) {
                 UserDefaults.standard.set(true, forKey: "onboardingCompleted")
                 showOnboarding = false
