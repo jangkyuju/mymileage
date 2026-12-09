@@ -294,6 +294,16 @@ class SharedDataManager {
         return design
     }
 
+    func saveWidgetAppearance(_ appearance: WidgetAppearance) {
+        userDefaults?.set(appearance.rawValue, forKey: "widgetAppearance")
+    }
+
+    func getWidgetAppearance() -> WidgetAppearance {
+        guard let raw = userDefaults?.string(forKey: "widgetAppearance"),
+              let value = WidgetAppearance(rawValue: raw) else { return .auto }
+        return value
+    }
+
     func saveSmallWidgetDesign(_ design: SmallWidgetDesign) {
         userDefaults?.set(design.rawValue, forKey: "smallWidgetDesign")
     }
@@ -558,7 +568,7 @@ class SharedDataManager {
     static let resettableKeys: Set<String> = ["monthlyStats", "goalType", "goalTarget",
                     "runFrequency", "themeAccent", "themeBackground", "distanceUnit",
                     "notificationSettings", "hasWidgetBgImage",
-                    "widgetBgIsDark", "widgetDesign", "workoutSourcePreference",
+                    "widgetBgIsDark", "widgetDesign", "widgetAppearance", "workoutSourcePreference",
                     "galleryImageIDs", "activeGalleryID",
                     "appLanguage", "journalEntries", "goalHistory", "manualRuns"]
 

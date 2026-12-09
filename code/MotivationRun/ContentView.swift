@@ -2279,6 +2279,7 @@ struct WidgetDesignPickerView: View {
     var onChanged: () -> Void
 
     @State private var smallDesign: SmallWidgetDesign = SharedDataManager.shared.getSmallWidgetDesign()
+    @State private var appearance: WidgetAppearance = SharedDataManager.shared.getWidgetAppearance()
     /// 홈 화면에 올라가 있는 위젯 크기 (nil = 아직 확인 전)
     @State private var installedFamilies: Set<WidgetFamily>?
 
@@ -2287,7 +2288,9 @@ struct WidgetDesignPickerView: View {
         return QuietWidgetData(stats: mgr.getMonthlyStats(), date: Date(), distanceUnit: distanceUnit,
                                language: language, runFrequency: mgr.getRunFrequency())
     }
-    private var palette: QuietWidgetPalette { QuietWidgetPalette(background: bg, accent: accent) }
+    private var palette: QuietWidgetPalette {
+        QuietWidgetPalette(background: appearance.background(bg), accent: accent)
+    }
 
     var body: some View {
         let d = data, p = palette
@@ -2304,6 +2307,23 @@ struct WidgetDesignPickerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .listRowBackground(bg.appBg)
+            }
+
+            Section {
+                Picker(L(.widgetAppearanceTitle, language), selection: $appearance) {
+                    ForEach(WidgetAppearance.allCases, id: \.self) { value in
+                        Text(value.localizedLabel(lang: language)).tag(value)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: appearance) {
+                    SharedDataManager.shared.saveWidgetAppearance(appearance)
+                    onChanged()
+                }
+            } header: {
+                Text(L(.widgetAppearanceTitle, language))
+            } footer: {
+                Text(L(.widgetAppearanceFooter, language))
             }
 
             Section {

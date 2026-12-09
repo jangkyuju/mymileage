@@ -200,6 +200,34 @@ enum ThemeAccent: String, Codable, CaseIterable {
 
 // MARK: - ThemeBackground
 
+/// 홈 화면 위젯의 밝기. 자동이면 앱 테마를 따르고, 배경 사진이 있으면 사진 밝기를 따른다.
+/// 포인트 색상은 따로 고르지 않고 설정의 포인트 색상을 쓴다.
+enum WidgetAppearance: String, Codable, CaseIterable {
+    case auto, light, dark
+
+    /// 사진이 없을 때 위젯 배경·글자에 쓸 테마
+    func background(_ app: ThemeBackground) -> ThemeBackground {
+        switch self {
+        case .auto:  return app
+        case .light: return .white
+        case .dark:  return .black
+        }
+    }
+
+    /// 사진이 있을 때 흰 글자(어두운 사진용)를 쓸지
+    func photoIsDark(_ measured: Bool) -> Bool {
+        self == .auto ? measured : self == .dark
+    }
+
+    func localizedLabel(lang: AppLanguage) -> String {
+        switch self {
+        case .auto:  return L(.widgetAppearanceAuto, lang)
+        case .light: return L(.themeLight, lang)
+        case .dark:  return L(.themeDark, lang)
+        }
+    }
+}
+
 enum ThemeBackground: String, Codable, CaseIterable {
     case black, white
 

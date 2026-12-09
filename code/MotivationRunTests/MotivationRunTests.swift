@@ -612,6 +612,27 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertEqual(past.target, 100)
     }
 
+    // MARK: - Widget appearance
+
+    func testWidgetAppearanceResolvesBackgroundAndPhotoInk() throws {
+        XCTAssertEqual(WidgetAppearance.auto.background(.black), .black)
+        XCTAssertEqual(WidgetAppearance.light.background(.black), .white)
+        XCTAssertEqual(WidgetAppearance.dark.background(.white), .black)
+        XCTAssertTrue(WidgetAppearance.auto.photoIsDark(true))
+        XCTAssertTrue(WidgetAppearance.dark.photoIsDark(false))
+        XCTAssertFalse(WidgetAppearance.light.photoIsDark(true))
+
+        let suite = "MotivationRunTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedDataManager(userDefaults: defaults)
+        XCTAssertEqual(store.getWidgetAppearance(), .auto)
+        store.saveWidgetAppearance(.dark)
+        XCTAssertEqual(store.getWidgetAppearance(), .dark)
+        store.resetAll()
+        XCTAssertEqual(store.getWidgetAppearance(), .auto)
+    }
+
     // MARK: - Manual runs
 
     func testOldRunSessionDataDecodesAsHealthKit() throws {

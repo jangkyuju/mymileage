@@ -95,15 +95,16 @@ struct Provider: TimelineProvider {
             guard mgr.hasWidgetBackgroundImage() else { return nil }
             return mgr.loadWidgetBackgroundImageData()
         }()
+        let appearance = mgr.getWidgetAppearance()
         return SimpleEntry(
             date: Date(),
             stats: mgr.getMonthlyStats(),
             themeAccent: mgr.getThemeAccent(),
-            themeBackground: mgr.getThemeBackground(),
+            themeBackground: appearance.background(mgr.getThemeBackground()),
             distanceUnit: mgr.getDistanceUnit(),
             language: mgr.getLanguage(),
             bgImageData: bgData,
-            bgIsDark: mgr.isWidgetBgDark(),
+            bgIsDark: appearance.photoIsDark(mgr.isWidgetBgDark()),
             widgetDesign: mgr.getWidgetDesign(),
             smallDesign: mgr.getSmallWidgetDesign(),
             isPro: mgr.getIsPro(),
