@@ -108,7 +108,9 @@ struct CelebrationView: View {
                 } label: {
                     Text("Close")
                         .font(.pretendard(.medium, size: 14))
-                        .foregroundColor(Color(hex: "#333333"))
+                        .foregroundColor(Color(hex: "#9A9A9A"))
+                        .frame(minWidth: 88, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .opacity(animateIn ? 1 : 0)

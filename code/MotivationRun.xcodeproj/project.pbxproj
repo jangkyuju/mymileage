@@ -70,6 +70,8 @@
 		EEBBCC001122334455660006 /* BarlowCondensed-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = EEAABB001122334455660006 /* BarlowCondensed-OFL.txt */; };
 		EEBBCC001122334455660007 /* IBMPlexMono-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = EEAABB001122334455660007 /* IBMPlexMono-OFL.txt */; };
 		EEBBCC001122334455660099 /* Lucide-ISC.txt in Resources */ = {isa = PBXBuildFile; fileRef = EEAABB001122334455660099 /* Lucide-ISC.txt */; };
+		C0FFEE5A0000000000000C02 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C0FFEE5A0000000000000C01 /* PrivacyInfo.xcprivacy */; };
+		C0FFEE5A0000000000000C03 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C0FFEE5A0000000000000C01 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -173,6 +175,7 @@
 		EEAABB001122334455660006 /* BarlowCondensed-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BarlowCondensed-OFL.txt"; sourceTree = "<group>"; };
 		EEAABB001122334455660007 /* IBMPlexMono-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-OFL.txt"; sourceTree = "<group>"; };
 		EEAABB001122334455660099 /* Lucide-ISC.txt */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Lucide-ISC.txt"; sourceTree = "<group>"; };
+		C0FFEE5A0000000000000C01 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -267,6 +270,7 @@
 				66B64BD92F3B54AD0046DB87 /* MotivationRunApp.swift */,
 				66B64BDB2F3B54AD0046DB87 /* ContentView.swift */,
 				66B64C032F3EB1EE0046DB87 /* Info.plist */,
+				C0FFEE5A0000000000000C01 /* PrivacyInfo.xcprivacy */,
 				66B64BDD2F3B54B30046DB87 /* Assets.xcassets */,
 				66B64BDF2F3B54B30046DB87 /* Preview Content */,
 				AABBCC001122334455667720 /* Fonts */,
@@ -489,6 +493,7 @@
 				EEBBCC001122334455660006 /* BarlowCondensed-OFL.txt in Resources */,
 				EEBBCC001122334455660007 /* IBMPlexMono-OFL.txt in Resources */,
 				EEBBCC001122334455660099 /* Lucide-ISC.txt in Resources */,
+				C0FFEE5A0000000000000C02 /* PrivacyInfo.xcprivacy in Resources */,
 				AABBCC001122334455667731 /* Pretendard-Light.otf in Resources */,
 				AABBCC001122334455667732 /* Pretendard-Regular.otf in Resources */,
 				AABBCC001122334455667733 /* Pretendard-Medium.otf in Resources */,
@@ -517,6 +522,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				66B64C192F3EB27F0046DB87 /* Assets.xcassets in Resources */,
+				C0FFEE5A0000000000000C03 /* PrivacyInfo.xcprivacy in Resources */,
 				AABBCC00112233445566C010 /* DMSans-Variable.ttf in Resources */,
 				AABBCC00112233445566C011 /* BarlowCondensed-SemiBold.ttf in Resources */,
 				AABBCC00112233445566C012 /* BarlowCondensed-Bold.ttf in Resources */,

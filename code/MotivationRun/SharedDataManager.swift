@@ -200,7 +200,7 @@ class SharedDataManager {
 
     func getGoalTarget() -> Double {
         let stored = userDefaults?.double(forKey: "goalTarget") ?? 0
-        return stored > 0 ? stored : getGoalType().defaultTarget
+        return stored.isFinite && stored > 0 && stored <= 1_000_000 ? stored : getGoalType().defaultTarget
     }
 
     // MARK: - RunFrequency
@@ -568,7 +568,7 @@ class SharedDataManager {
     static let resettableKeys: Set<String> = ["monthlyStats", "goalType", "goalTarget",
                     "runFrequency", "themeAccent", "themeBackground", "distanceUnit",
                     "notificationSettings", "hasWidgetBgImage",
-                    "widgetBgIsDark", "widgetDesign", "widgetAppearance", "workoutSourcePreference",
+                    "widgetBgIsDark", "widgetDesign", "smallWidgetDesign", "widgetAppearance", "workoutSourcePreference",
                     "galleryImageIDs", "activeGalleryID",
                     "appLanguage", "journalEntries", "goalHistory", "manualRuns"]
 
@@ -577,6 +577,7 @@ class SharedDataManager {
         if let url = widgetBgImageURL { try? FileManager.default.removeItem(at: url) }
         if let dir = galleryDirectoryURL { try? FileManager.default.removeItem(at: dir) }
         UserDefaults.standard.removeObject(forKey: "hkAuthRequested")
+        UserDefaults.standard.removeObject(forKey: ThemeBackground.followSystemKey)
         for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("celebratedMonth_") {
             UserDefaults.standard.removeObject(forKey: key)
         }

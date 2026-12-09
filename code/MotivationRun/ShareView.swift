@@ -165,6 +165,8 @@ struct ShareView: View {
     /// 고른 러닝을 목록에서 다시 찾는다. 목록에서 사라졌으면 그보다 이전 러닝 중 가장 최근 것.
     static func pickedRunIndex(_ picked: RunSession?, in runsNewestFirst: [RunSession]) -> Int {
         guard let picked else { return 0 }
+        // 같은 시각·거리의 기록이 둘이면 id로 먼저 찾아야 이전 버튼이 제자리를 돌지 않는다
+        if let i = runsNewestFirst.firstIndex(where: { $0.id == picked.id }) { return i }
         if let i = runsNewestFirst.firstIndex(where: { $0.isSameRun(as: picked) }) { return i }
         return runsNewestFirst.firstIndex(where: { $0.date < picked.date })
             ?? max(runsNewestFirst.count - 1, 0)
@@ -239,7 +241,8 @@ struct ShareView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .preferredColorScheme(themeBackground.colorScheme)
-        .onChange(of: runRequest?.id) { applyRunRequest() }
+        // initial: 공유 탭을 처음 여는 순간에 요청이 이미 와 있을 수 있다
+        .onChange(of: runRequest?.id, initial: true) { applyRunRequest() }
         .onChange(of: kind) { selected = nil }
         .sheet(item: $selected, onDismiss: {
             if let layout = pendingCompose {

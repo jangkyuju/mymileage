@@ -27,6 +27,7 @@ struct LogView: View {
     /// "yyyy-MM" of the month on screen; nil = current month
     @State private var monthKey: String? = nil
     @State private var showAddRun = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private func t(_ key: LK) -> String { L(key, appLanguage) }
     private var cAccent: Color  { themeBackground.isDark ? themeAccent.colorDark : themeAccent.color }
@@ -125,6 +126,8 @@ struct LogView: View {
             .preferredColorScheme(themeBackground.colorScheme)
             .onAppear { fetchSessions() }
             .onChange(of: appLanguage) { fetchSessions() }
+            // 달리고 와서 앱을 다시 열면 새 기록이 보이게
+            .onChange(of: scenePhase) { _, phase in if phase == .active { fetchSessions() } }
             .onReceive(NotificationCenter.default.publisher(for: SharedDataManager.manualRunsDidChange)) { _ in
                 fetchSessions(force: true)
             }
@@ -133,9 +136,8 @@ struct LogView: View {
                                 accentColor: cAccent,
                                 otherRuns: monthGroups.flatMap(\.sessions),
                                 initialDate: currentKey == Self.key(for: Date()) ? Date() : monthDate(currentKey)
-                                    .addingTimeInterval(7 * 3600)) { run in
-                    monthKey = Self.key(for: run.date)
-                }
+                                    .addingTimeInterval(7 * 3600),
+                                onSaved: { run in monthKey = Self.key(for: run.date) })
             }
         }
     }
@@ -403,14 +405,23 @@ struct ManualRunEditor: View {
     }
 
     private func t(_ key: LK) -> String { L(key, language) }
-    private func number(_ text: String) -> Double? {
-        Double(text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces))
+    /// 붙여넣기로 "nan"·"inf"·아주 큰 수가 들어올 수 있다 — 유한한 0 이상만 받는다
+    static func number(_ text: String) -> Double? {
+        guard let v = Double(text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)),
+              v.isFinite, v >= 0 else { return nil }
+        return v
     }
+    static func whole(_ text: String) -> Int { Int(min(number(text) ?? 0, 100_000)) }
+    /// 한 번의 러닝으로 받을 범위: 0.01~1000 (표시 단위), 1초~100시간
+    static func isValid(distance: Double, durationSec: Int) -> Bool {
+        distance >= 0.01 && distance <= 1000 && durationSec > 0 && durationSec <= 100 * 3600
+    }
+    private func number(_ text: String) -> Double? { Self.number(text) }
     private var distance: Double { number(distanceText) ?? 0 }
     private var durationSec: Int {
-        Int(number(hours) ?? 0) * 3600 + Int(number(minutes) ?? 0) * 60 + Int(number(seconds) ?? 0)
+        Self.whole(hours) * 3600 + Self.whole(minutes) * 60 + Self.whole(seconds)
     }
-    private var isValid: Bool { distance > 0 && durationSec > 0 }
+    private var isValid: Bool { Self.isValid(distance: distance, durationSec: durationSec) }
 
     private var paceText: String {
         guard isValid else { return "–" }
@@ -519,14 +530,15 @@ struct ManualRunEditor: View {
     private func save() {
         guard isValid else { showInvalid = true; return }
         let hr = number(heartRateText) ?? 0
+        let kcal = min(number(caloriesText) ?? 0, 100_000)
         let run = RunSession(
             id: existing?.id ?? UUID(),
             hkWorkoutID: nil,
             date: date,
             distanceKm: distance / distanceUnit.conversionFromKm,
-            calories: max(number(caloriesText) ?? 0, 0),
+            calories: kcal,
             durationMinutes: Double(durationSec) / 60,
-            avgHeartRateBpm: hr > 0 ? hr : nil,
+            avgHeartRateBpm: hr > 0 && hr <= 300 ? hr : nil,
             source: .manual
         )
         SharedDataManager.shared.saveManualRun(run)

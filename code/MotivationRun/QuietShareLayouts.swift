@@ -918,7 +918,8 @@ private struct QuietMonthCard: View {
         var sum = 0.0
         var pts = [CGPoint(x: 0, y: 110)]
         let values = p.pastDays.map { goalValue($0.totals, goal.type, ctx) }
-        let scale = target > 0 ? target : max(values.reduce(0, +), 0.0001)
+        // 목표를 넘긴 달에는 선이 위로 뚫고 나가지 않게 합계에 맞춘다
+        let scale = max(target, values.reduce(0, +), 0.0001)
         for (i, v) in values.enumerated() {
             sum += v
             pts.append(CGPoint(x: CGFloat(i + 1) / CGFloat(max(p.days.count, 1)) * 143,

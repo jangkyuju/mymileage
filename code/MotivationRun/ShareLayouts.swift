@@ -205,7 +205,8 @@ struct ShareLayoutContext {
     }
     func goalTargetText(_ p: ShareGoalProgress) -> String {
         let v = p.target
-        if p.type == .calories || v == v.rounded() { return "\(Int(v.rounded()))" }
+        // 마일 목표는 km로 저장했다 되돌리며 49.99999처럼 될 수 있다
+        if p.type == .calories || abs(v - v.rounded()) < 0.005 { return String(format: "%.0f", v) }
         return String(format: "%.1f", v)
     }
     /// "/ 115 km · 14%"

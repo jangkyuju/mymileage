@@ -256,7 +256,8 @@ struct ShareSummaryBuilder {
         else if range.end <= now { asOf = range.end.addingTimeInterval(-1) }
         else { asOf = range.start.addingTimeInterval(-1) }
 
-        let inPeriod = sessions.filter { range.contains($0.date) }
+        // 끝 시각은 다음 기간의 시작 — 정확히 그 시각의 러닝이 두 기간에 다 잡히지 않게 뺀다
+        let inPeriod = sessions.filter { $0.date >= range.start && $0.date < range.end }
         let totals = ShareTotals(inPeriod)
 
         // 일별 칸
@@ -264,7 +265,9 @@ struct ShareSummaryBuilder {
         var dayBuckets: [(start: Date, totals: ShareTotals)] = []
         var cursor = range.start
         while cursor < range.end {
-            let next = calendar.date(byAdding: .day, value: 1, to: cursor)!
+            // 자정이 없는 날(일부 지역의 서머타임)에도 다음 칸이 그날의 시작에 맞도록
+            guard let step = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
+            let next = max(calendar.startOfDay(for: step), cursor.addingTimeInterval(3600))
             let daySessions = inPeriod.filter { $0.date >= cursor && $0.date < next }
             dayBuckets.append((cursor, ShareTotals(daySessions)))
             cursor = next
@@ -321,7 +324,7 @@ struct ShareSummaryBuilder {
         }
 
         let previousRange = interval(of: kind, containing: range.start.addingTimeInterval(-1))
-        let previousTotals = ShareTotals(sessions.filter { previousRange.contains($0.date) })
+        let previousTotals = ShareTotals(sessions.filter { $0.date >= previousRange.start && $0.date < previousRange.end })
         let longest = inPeriod.max { $0.distanceKm < $1.distanceKm }
 
         return PeriodShareSummary(kind: kind,

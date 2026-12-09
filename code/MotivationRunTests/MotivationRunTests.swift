@@ -262,6 +262,47 @@ final class ShareSummaryTests: XCTestCase {
         XCTAssertEqual(deleted[ShareView.pickedRunIndex(picked, in: deleted)].date, runs[2].date)
     }
 
+    func testRunExactlyOnMonthBoundaryCountsOnlyInTheNewMonth() {
+        // 10월 1일 0시 정각 — 9월의 끝 시각이자 10월의 시작
+        let boundary = RunSession(id: UUID(), hkWorkoutID: nil, date: date(2026, 10, 1, 0),
+                                  distanceKm: 7, calories: 400, durationMinutes: 40, source: .manual)
+        let b = builder(octoberRuns + [boundary])
+        XCTAssertEqual(b.periodSummary(.month, offset: -1).totals.runs, 0, "9월에 잡히면 안 된다")
+        XCTAssertEqual(b.periodSummary(.month).totals.runs, 4)
+        XCTAssertEqual(b.periodSummary(.month).previousTotals.runs, 0)
+    }
+
+    func testPickedRunIndexTellsDuplicateRunsApart() {
+        let first = run(2026, 10, 6, km: 8.0)
+        var twin = first
+        twin.id = UUID()
+        let runs = [run(2026, 10, 8, km: 5.4), first, twin, run(2026, 10, 3, km: 3.4)]
+        XCTAssertEqual(ShareView.pickedRunIndex(first, in: runs), 1)
+        XCTAssertEqual(ShareView.pickedRunIndex(twin, in: runs), 2, "같은 시각·거리여도 id로 구분해야 이전 버튼이 넘어간다")
+    }
+
+    func testGoalNumberTextNeverTruncatesOrTraps() {
+        XCTAssertEqual(goalNumberText(100), "100")
+        XCTAssertEqual(goalNumberText(1.5), "1.5")
+        XCTAssertEqual(goalNumberText(62.1371), "62.1")
+        XCTAssertEqual(goalNumberText(49.99999999999999), "50")
+        XCTAssertEqual(goalNumberText(.infinity), "0")
+        XCTAssertFalse(goalNumberText(1e30).isEmpty)
+    }
+
+    func testStoredGoalOutOfRangeFallsBackToDefault() throws {
+        let suite = "MotivationRunTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedDataManager(userDefaults: defaults)
+        defaults.set(Double.infinity, forKey: "goalTarget")
+        XCTAssertEqual(store.getGoalTarget(), 100)
+        defaults.set(1e30, forKey: "goalTarget")
+        XCTAssertEqual(store.getGoalTarget(), 100)
+        defaults.set(120.0, forKey: "goalTarget")
+        XCTAssertEqual(store.getGoalTarget(), 120)
+    }
+
     func testMonthInProgressAndPreviousEmptyMonth() {
         let b = builder(octoberRuns)
         let oct = b.periodSummary(.month)
@@ -610,6 +651,60 @@ final class ShareSummaryTests: XCTestCase {
             currentType: .calories, currentTarget: 5000, unit: .km, calendar: cal)
         XCTAssertEqual(past.type, .distance)
         XCTAssertEqual(past.target, 100)
+    }
+
+    // MARK: - Release review fixes
+
+    func testWidgetDoesNotShowLastMonthTotalAfterMonthRollover() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let dec = MonthlyStats(year: 2026, month: 12, totalDistanceKm: 120, totalCalories: 9000,
+                               totalDurationMinutes: 700, goalType: .distance, goalTarget: 100,
+                               lastSyncTime: Date(), activitiesCount: 12, sessions: [],
+                               totalSteps: nil, avgHeartRateBpm: nil)
+        let jan1 = cal.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 9))!
+        let stale = QuietWidgetData(stats: dec, date: jan1, distanceUnit: .km, language: .english,
+                                    runFrequency: .everyOther, calendar: cal)
+        XCTAssertEqual(stale.current, 0, "지난달 합계를 새 달에 보여 주면 안 된다")
+        XCTAssertEqual(stale.goal, 100, "목표는 그대로 이어진다")
+        XCTAssertEqual(stale.progress, 0)
+
+        let dec20 = cal.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 9))!
+        let live = QuietWidgetData(stats: dec, date: dec20, distanceUnit: .km, language: .english,
+                                   runFrequency: .everyOther, calendar: cal)
+        XCTAssertEqual(live.current, 120)
+    }
+
+    func testManualRunInputRejectsNonFiniteAndOutOfRangeValues() {
+        XCTAssertNil(ManualRunEditor.number("nan"))
+        XCTAssertNil(ManualRunEditor.number("inf"))
+        XCTAssertNil(ManualRunEditor.number("1e400"))
+        XCTAssertNil(ManualRunEditor.number("-3"))
+        XCTAssertNil(ManualRunEditor.number("abc"))
+        XCTAssertEqual(ManualRunEditor.number(" 10,5 "), 10.5)
+        // 아주 큰 수도 Int 변환에서 죽지 않고 잘린다
+        XCTAssertEqual(ManualRunEditor.whole("999999999999999999999999999"), 100_000)
+        XCTAssertEqual(ManualRunEditor.whole("nan"), 0)
+        XCTAssertEqual(ManualRunEditor.whole("45"), 45)
+
+        XCTAssertTrue(ManualRunEditor.isValid(distance: 10.5, durationSec: 3330))
+        XCTAssertFalse(ManualRunEditor.isValid(distance: 0, durationSec: 600))
+        XCTAssertFalse(ManualRunEditor.isValid(distance: 0.000_000_001, durationSec: 600))
+        XCTAssertFalse(ManualRunEditor.isValid(distance: 5000, durationSec: 600))
+        XCTAssertFalse(ManualRunEditor.isValid(distance: 5, durationSec: 0))
+        XCTAssertFalse(ManualRunEditor.isValid(distance: 5, durationSec: 101 * 3600))
+    }
+
+    func testResetClearsSmallWidgetDesign() throws {
+        let suite = "MotivationRunTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedDataManager(userDefaults: defaults)
+        store.saveSmallWidgetDesign(.ring)
+        store.saveIsPro(true)
+        store.resetAll()
+        XCTAssertEqual(store.getSmallWidgetDesign(), .total)
+        XCTAssertTrue(store.getIsPro(), "초기화가 구매 상태를 지우면 안 된다")
     }
 
     // MARK: - Widget appearance

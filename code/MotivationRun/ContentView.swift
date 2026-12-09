@@ -53,6 +53,13 @@ private func streakFromSessions(_ sessions: [RunSession]) -> Int {
 
 // MARK: - 메인 뷰
 
+/// 목표 숫자 표시 — 딱 떨어지면 소수점 없이, 아니면 한 자리 (1.5시간, 62.1mi).
+/// Int()로 바꾸지 않으므로 아주 큰 값에도 죽지 않는다.
+func goalNumberText(_ v: Double) -> String {
+    guard v.isFinite else { return "0" }
+    return abs(v - v.rounded()) < 0.05 ? String(format: "%.0f", v) : String(format: "%.1f", v)
+}
+
 struct ContentView: View {
     @StateObject private var storeManager = StoreManager.shared
     @StateObject private var themeStore = ThemeStore()
@@ -88,6 +95,10 @@ struct ContentView: View {
     @State private var selectedYear: Int = Calendar.current.component(.year, from: Date())
     @State private var selectedMonth: Int = Calendar.current.component(.month, from: Date())
     @State private var isLoadingSessions: Bool = false
+    /// 마지막으로 확인한 '이번 달' (yyyyMM) — 앱을 켜 둔 채 달이 바뀐 것을 알아채는 데 쓴다
+    @State private var currentMonthStamp: Int = Calendar.current.component(.year, from: Date()) * 100
+        + Calendar.current.component(.month, from: Date())
+    @State private var wasInBackground = false
     @State private var chartMetric: ChartMetric = .distance
     @AppStorage("dashboardChartCumulative") private var chartCumulative: Bool = false
     @State private var selectedChartDay: DashboardDay?
@@ -303,6 +314,9 @@ struct ContentView: View {
                 },
                 onReset: {
                     loadData()
+                    // 지운 수기 기록이 대시보드·캘린더에 남지 않게 다시 읽는다
+                    isLoadingSessions = false
+                    fetchAllSessions()
                     WidgetCenter.shared.reloadAllTimelines()
                 },
                 onSyncHealthKit: { syncWithHealthKit() },
@@ -318,13 +332,20 @@ struct ContentView: View {
         }
         .tint(cAccent)
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wasInBackground = true }
+            guard phase == .active else { return }
             // 화면 스타일이 System이면 앱으로 돌아올 때 기기 설정을 다시 따른다
-            guard phase == .active, followSystemTheme else { return }
-            let system = ThemeBackground.system
-            if system != themeBackground {
-                themeBackground = system
-                SharedDataManager.shared.saveTheme(accent: themeAccent, background: system)
-                WidgetCenter.shared.reloadAllTimelines()
+            if followSystemTheme {
+                let system = ThemeBackground.system
+                if system != themeBackground {
+                    themeBackground = system
+                    SharedDataManager.shared.saveTheme(accent: themeAccent, background: system)
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
+            }
+            if wasInBackground {
+                wasInBackground = false
+                refreshAfterReturningToApp()
             }
         }
         .environment(\.openShareForRun) { run in
@@ -454,7 +475,7 @@ struct ContentView: View {
             .sheet(isPresented: $showGoalSheet) {
             GoalSettingView(
                 goalType: goalType,
-                goalInput: "\(Int(goalTarget))",
+                goalInput: goalNumberText(goalTarget),
                 frequency: runFrequency,
                 distanceUnit: distanceUnit,
                 language: appLanguage
@@ -572,8 +593,8 @@ struct ContentView: View {
     private var goalTargetStr: String {
         switch selectedGoal.type {
         case .distance: return "/ \(formatGoalNumber(selectedGoal.target)) \(distanceUnit.symbol)"
-        case .calories: return "/ \(Int(selectedGoal.target)) kcal"
-        case .duration: return "/ \(Int(selectedGoal.target)) \(t(.durationUnit))"
+        case .calories: return "/ \(goalNumberText(selectedGoal.target)) kcal"
+        case .duration: return "/ \(goalNumberText(selectedGoal.target)) \(t(.durationUnit))"
         }
     }
 
@@ -1060,12 +1081,33 @@ struct ContentView: View {
         }
     }
 
+    /// 백그라운드에서 돌아왔을 때 — 달리고 와서 앱을 다시 열면 새 기록이 바로 보여야 한다.
+    /// 보고 있던 달이 '이번 달'이었는데 그 사이 달이 바뀌었으면 새 달로 옮긴다.
+    private func refreshAfterReturningToApp() {
+        guard UserDefaults.standard.bool(forKey: "onboardingCompleted"), !showOnboarding else { return }
+        let cal = Calendar.current
+        let now = Date()
+        let stamp = cal.component(.year, from: now) * 100 + cal.component(.month, from: now)
+        if stamp != currentMonthStamp {
+            if selectedYear * 100 + selectedMonth == currentMonthStamp {
+                selectedYear = stamp / 100
+                selectedMonth = stamp % 100
+            }
+            currentMonthStamp = stamp
+        }
+        loadData()
+        autoRefreshIfAuthorized()
+        fetchAllSessions()
+    }
+
     private func fetchAllSessions() {
         guard !isLoadingSessions else { return }
         isLoadingSessions = true
         HealthKitService.shared.fetchAllRunningSessions { sessions in
             allSessions = sessions
             isLoadingSessions = false
+            // 합계는 방금 받은 기록으로 계산된다 — 목표 달성 여부를 여기서 다시 본다
+            checkForGoalCelebration()
             let settings = SharedDataManager.shared.getNotificationSettings()
             NotificationManager.shared.scheduleDailyReminder(
                 hasRunToday: hasRunToday(),
@@ -1544,7 +1586,8 @@ struct GoalSettingView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(t(.saveButton)) {
-                        guard let val = Double(goalInput), val > 0 else {
+                        guard let val = Double(goalInput.replacingOccurrences(of: ",", with: ".")),
+                              val.isFinite, val > 0, val <= 100_000 else {
                             showInputError = true
                             return
                         }
@@ -1740,7 +1783,7 @@ struct SettingsTabView: View {
 
     private var goalValueText: String {
         switch goalType {
-        case .distance: return "\(Int(goalTarget)) \(distanceUnit.symbol)"
+        case .distance: return "\(goalNumberText(goalTarget)) \(distanceUnit.symbol)"
         default: return "\(goalType.localizedDisplayName(lang: language)) \(formatGoalLabel())"
         }
     }
@@ -1888,6 +1931,8 @@ struct SettingsTabView: View {
                             }
                             .buttonStyle(.plain)
                             .onChange(of: distanceUnit) { oldUnit, newUnit in
+                                // 초기화처럼 저장소에서 다시 읽어 온 변화는 사용자가 고른 게 아니다 — 변환·저장하지 않는다
+                                guard SharedDataManager.shared.getDistanceUnit() != newUnit else { return }
                                 if goalType == .distance {
                                     // oldUnit 기준으로 변환 방향을 결정 — 이중 변환 방지
                                     let converted = oldUnit == .km
@@ -2210,6 +2255,10 @@ struct SettingsTabView: View {
             ) {
                 Button(t(.resetConfirmButton), role: .destructive) {
                     SharedDataManager.shared.resetAll()
+                    // 이 화면이 들고 있던 값도 비운다 — 남아 있으면 다음 저장 때 되살아난다
+                    selectedWidgetDesign = SharedDataManager.shared.getWidgetDesign()
+                    workoutSourcePref = SharedDataManager.shared.getWorkoutSourcePreference()
+                    widgetBgPreview = nil
                     onReset()
                 }
                 Button(t(.cancelButton), role: .cancel) {}
@@ -2252,9 +2301,9 @@ struct SettingsTabView: View {
 
     private func formatGoalLabel() -> String {
         switch goalType {
-        case .distance: return "\(Int(goalTarget))\(distanceUnit.symbol)"
-        case .calories: return "\(Int(goalTarget))kcal"
-        case .duration: return "\(Int(goalTarget))\(t(.durationUnit))"
+        case .distance: return "\(goalNumberText(goalTarget))\(distanceUnit.symbol)"
+        case .calories: return "\(goalNumberText(goalTarget))kcal"
+        case .duration: return "\(goalNumberText(goalTarget))\(t(.durationUnit))"
         }
     }
 
@@ -3156,9 +3205,9 @@ struct CalendarView: View {
     }
 
     private func weekdayLabels() -> [String] {
-        let cal = Calendar.current
-        let symbols = cal.shortWeekdaySymbols
-        return symbols.map { String($0.prefix(1)).uppercased() }
+        var cal = Calendar.current
+        cal.locale = appLanguage.locale
+        return cal.veryShortStandaloneWeekdaySymbols
     }
 
     private func previousMonth() {

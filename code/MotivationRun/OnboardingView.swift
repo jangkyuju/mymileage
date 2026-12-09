@@ -125,8 +125,6 @@ struct OnboardingView: View {
                         .accessibilityHidden(true)
                     if currentPage < firstLockedPage {
                         Button {
-                            if currentPage < 6 { suggestedGoal = computeSuggestedGoal() }
-                            saveGoalData()
                             withAnimation { currentPage = firstLockedPage }
                         } label: {
                             Text(t(.onbSkip))
@@ -200,6 +198,11 @@ struct OnboardingView: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .animation(.easeInOut, value: currentPage)
+                // 버튼·건너뛰기·옆으로 밀기 어느 쪽으로 넘어가도 같은 시점에 계산하고 저장한다
+                .onChange(of: currentPage) { old, new in
+                    if old <= 5 && new >= 6 { suggestedGoal = computeSuggestedGoal() }
+                    if old <= 6 && new >= firstLockedPage { saveGoalData() }
+                }
 
                 // Bottom — progress + primary button
                 HStack(spacing: 4) {
@@ -494,11 +497,6 @@ struct OnboardingView: View {
 
     private func advance() {
         if currentPage < pageCount - 1 {
-            if currentPage == 5 {
-                suggestedGoal = computeSuggestedGoal()
-            } else if currentPage == 6 {
-                saveGoalData()
-            }
             withAnimation { currentPage += 1 }
         } else {
             onFinish()
@@ -506,6 +504,8 @@ struct OnboardingView: View {
     }
 
     private func saveGoalData() {
+        // 설정의 '튜토리얼 다시 보기'로 들어온 경우 — 이미 쓰고 있는 목표·빈도를 덮어쓰지 않는다
+        guard !UserDefaults.standard.bool(forKey: "onboardingCompleted") else { return }
         SharedDataManager.shared.saveGoal(type: goalTypeChoice, target: suggestedGoal)
         SharedDataManager.shared.saveRunFrequency(frequencyChoice.runFrequency)
     }

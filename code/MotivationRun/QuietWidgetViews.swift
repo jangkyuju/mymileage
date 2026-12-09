@@ -95,10 +95,13 @@ struct QuietWidgetData {
         let type = stats?.goalType ?? .distance
         goalType = type
         goal = stats?.goalTarget ?? type.defaultTarget
+        // 달이 바뀐 뒤 앱을 아직 열지 않았으면 저장된 합계는 지난달 것 — 목표만 쓰고 합계는 0부터
+        let ym = calendar.dateComponents([.year, .month], from: date)
+        let live = stats.flatMap { $0.year == ym.year && $0.month == ym.month ? $0 : nil }
         switch type {
-        case .distance: current = (stats?.totalDistanceKm ?? 0) * distanceUnit.conversionFromKm
-        case .calories: current = stats?.totalCalories ?? 0
-        case .duration: current = (stats?.totalDurationMinutes ?? 0) / 60
+        case .distance: current = (live?.totalDistanceKm ?? 0) * distanceUnit.conversionFromKm
+        case .calories: current = live?.totalCalories ?? 0
+        case .duration: current = (live?.totalDurationMinutes ?? 0) / 60
         }
         remaining = max(goal - current, 0)
         progress = goal > 0 ? min(current / goal, 1) : 0

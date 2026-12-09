@@ -25,6 +25,11 @@ struct RunSessionDetailView: View {
     @State private var showEditor = false
     @State private var difficulty: Double = 0.5
     @State private var diary: String = ""
+    /// 마지막으로 읽거나 저장한 값 — 바뀌지 않았으면 다시 쓰지 않는다
+    @State private var savedDifficulty: Double = 0.5
+    @State private var savedDiary: String = ""
+    /// 수기 기록을 지운 뒤에는 화면이 닫히면서 메모를 다시 만들면 안 된다
+    @State private var runDeleted = false
     @FocusState private var isDiaryFocused: Bool
 
     private func t(_ key: LK) -> String { L(key, appLanguage) }
@@ -150,7 +155,7 @@ struct RunSessionDetailView: View {
         .sheet(isPresented: $showEditor) {
             // 저장·삭제 후에는 목록으로 돌아가 새 값을 보여 준다
             ManualRunEditor(existing: session, distanceUnit: distanceUnit, language: appLanguage,
-                            accentColor: cAccent, onDeleted: { dismiss() }) { _ in dismiss() }
+                            accentColor: cAccent, onDeleted: { runDeleted = true; dismiss() }) { _ in dismiss() }
         }
         .onDisappear { saveJournal() }
         .toolbar {
@@ -325,10 +330,15 @@ struct RunSessionDetailView: View {
               let entry = SharedDataManager.shared.loadJournalEntry(for: wid) else { return }
         difficulty = entry.difficulty
         diary = entry.diary
+        savedDifficulty = entry.difficulty
+        savedDiary = entry.diary
     }
 
     private func saveJournal() {
-        guard let wid = session.journalID else { return }
+        guard !runDeleted, let wid = session.journalID,
+              difficulty != savedDifficulty || diary != savedDiary else { return }
+        savedDifficulty = difficulty
+        savedDiary = diary
         SharedDataManager.shared.saveJournalEntry(
             RunJournalEntry(difficulty: difficulty, diary: diary, updatedAt: Date()),
             for: wid

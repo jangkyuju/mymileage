@@ -128,7 +128,8 @@ final class StoreManager: ObservableObject {
                 if let transaction = try? checkVerified(result),
                    transaction.productID == Self.proProductID {
                     await transaction.finish()
-                    setProStatus(true)
+                    // 환불·취소된 거래도 이 통로로 온다 — 그때는 Pro를 끈다
+                    setProStatus(transaction.revocationDate == nil)
                 }
             }
         }
