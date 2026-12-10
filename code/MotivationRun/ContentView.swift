@@ -2335,7 +2335,7 @@ struct WidgetDesignPickerView: View {
     private var data: QuietWidgetData {
         let mgr = SharedDataManager.shared
         return QuietWidgetData(stats: mgr.getMonthlyStats(), date: Date(), distanceUnit: distanceUnit,
-                               language: language, runFrequency: mgr.getRunFrequency())
+                               runFrequency: mgr.getRunFrequency())
     }
     private var palette: QuietWidgetPalette {
         QuietWidgetPalette(background: appearance.background(bg), accent: accent)

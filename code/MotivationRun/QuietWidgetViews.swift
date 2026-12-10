@@ -67,7 +67,8 @@ struct QuietWidgetPalette {
 
 struct QuietWidgetData {
     let date: Date
-    let language: AppLanguage
+    /// 위젯 안의 글자(라벨·날짜·단위)는 앱 언어와 상관없이 항상 영어로 쓴다.
+    let language: AppLanguage = .english
     let goalType: GoalType
     let distanceUnit: DistanceUnit
     let current: Double
@@ -87,10 +88,9 @@ struct QuietWidgetData {
     let dailyDistance: [Double]
     let runDays: Int
 
-    init(stats: MonthlyStats?, date: Date, distanceUnit: DistanceUnit, language: AppLanguage,
+    init(stats: MonthlyStats?, date: Date, distanceUnit: DistanceUnit,
          runFrequency: RunFrequency, calendar: Calendar = .current) {
         self.date = date
-        self.language = language
         self.distanceUnit = distanceUnit
         let type = stats?.goalType ?? .distance
         goalType = type

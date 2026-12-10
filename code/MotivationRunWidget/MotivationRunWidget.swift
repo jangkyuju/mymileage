@@ -17,7 +17,6 @@ struct SimpleEntry: TimelineEntry {
     let themeAccent: ThemeAccent
     let themeBackground: ThemeBackground
     let distanceUnit: DistanceUnit
-    let language: AppLanguage
     let bgImageData: Data?
     let bgIsDark: Bool
     let widgetDesign: WidgetDesign
@@ -27,7 +26,7 @@ struct SimpleEntry: TimelineEntry {
 
     var data: QuietWidgetData {
         QuietWidgetData(stats: stats, date: date, distanceUnit: distanceUnit,
-                        language: language, runFrequency: runFrequency)
+                        runFrequency: runFrequency)
     }
 
     var hasPhoto: Bool { isPro && bgImageData != nil }
@@ -70,7 +69,7 @@ struct Provider: TimelineProvider {
     func placeholder(in context: Context) -> SimpleEntry {
         SimpleEntry(date: Date(), stats: nil,
                     themeAccent: .blue, themeBackground: .white,
-                    distanceUnit: .km, language: .english,
+                    distanceUnit: .km,
                     bgImageData: nil, bgIsDark: false,
                     widgetDesign: .complete, smallDesign: .total, isPro: false,
                     runFrequency: .everyOther)
@@ -102,7 +101,6 @@ struct Provider: TimelineProvider {
             themeAccent: mgr.getThemeAccent(),
             themeBackground: appearance.background(mgr.getThemeBackground()),
             distanceUnit: mgr.getDistanceUnit(),
-            language: mgr.getLanguage(),
             bgImageData: bgData,
             bgIsDark: appearance.photoIsDark(mgr.isWidgetBgDark()),
             widgetDesign: mgr.getWidgetDesign(),
@@ -213,7 +211,7 @@ struct LockScreenWidgetEntryView: View {
                                 .font(.system(size: 12, weight: .bold))
                                 .lineLimit(1)
                         }
-                        Text(L(.lockWidgetProRequired, entry.language))
+                        Text(L(.lockWidgetProRequired, entry.data.language))
                             .font(.system(size: 11))
                             .lineLimit(2)
                             .minimumScaleFactor(0.7)

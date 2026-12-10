@@ -663,16 +663,36 @@ final class ShareSummaryTests: XCTestCase {
                                lastSyncTime: Date(), activitiesCount: 12, sessions: [],
                                totalSteps: nil, avgHeartRateBpm: nil)
         let jan1 = cal.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 9))!
-        let stale = QuietWidgetData(stats: dec, date: jan1, distanceUnit: .km, language: .english,
+        let stale = QuietWidgetData(stats: dec, date: jan1, distanceUnit: .km,
                                     runFrequency: .everyOther, calendar: cal)
         XCTAssertEqual(stale.current, 0, "지난달 합계를 새 달에 보여 주면 안 된다")
         XCTAssertEqual(stale.goal, 100, "목표는 그대로 이어진다")
         XCTAssertEqual(stale.progress, 0)
 
         let dec20 = cal.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 9))!
-        let live = QuietWidgetData(stats: dec, date: dec20, distanceUnit: .km, language: .english,
+        let live = QuietWidgetData(stats: dec, date: dec20, distanceUnit: .km,
                                    runFrequency: .everyOther, calendar: cal)
         XCTAssertEqual(live.current, 120)
+    }
+
+    func testWidgetTextIsAlwaysEnglish() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let dec = MonthlyStats(year: 2026, month: 12, totalDistanceKm: 40, totalCalories: 3000,
+                               totalDurationMinutes: 240, goalType: .duration, goalTarget: 10,
+                               lastSyncTime: Date(), activitiesCount: 5, sessions: [],
+                               totalSteps: nil, avgHeartRateBpm: nil)
+        let dec20 = cal.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 9))!
+        let d = QuietWidgetData(stats: dec, date: dec20, distanceUnit: .km,
+                                runFrequency: .everyOther, calendar: cal)
+        XCTAssertEqual(d.language, .english, "앱 언어와 상관없이 위젯은 영어")
+        XCTAssertEqual(d.monthName, "December")
+        XCTAssertEqual(d.weekdaySymbols.count, 7)
+        XCTAssertTrue(d.toGoText.hasSuffix("to go"), d.toGoText)
+        XCTAssertTrue(d.daysLeftText.contains("days left"), d.daysLeftText)
+        for text in [d.toGoText, d.ofGoalText, d.daysLeftText, d.runDaysText, d.unit, d.monthName] {
+            XCTAssertNil(text.range(of: "\\p{Hangul}", options: .regularExpression), text)
+        }
     }
 
     func testManualRunInputRejectsNonFiniteAndOutOfRangeValues() {
